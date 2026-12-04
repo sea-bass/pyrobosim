@@ -94,3 +94,44 @@ The output should look as follows:
     :alt: PDDLStream demo with ROS 2.
 
 |
+
+
+Symbolic Task Planning with Unified Planning
+--------------------------------------------
+
+For purely symbolic task planning, PyRoboSim can also use the `Unified Planning <https://github.com/aiplan4eu/unified-planning>`_ library,
+which can be installed with ``pip`` along with a planning engine such as `Fast Downward <https://www.fast-downward.org/>`_.
+
+::
+
+    pip3 install unified-planning up-fast-downward
+
+The ``UnifiedPlanningPlanner`` converts the current state of the world into a planning problem
+with the same actions as the ``06_open_close_detect`` domain (navigate, pick, place, detect, open, and close),
+solves it, and returns a task plan that the robot can execute.
+Goal specifications use the same predicates as the PDDLStream domains, including the derived ``Has``, ``HasNone``, and ``HasAll`` predicates.
+Their arguments can be entities, entity names, or location and object categories.
+
+.. code-block:: python
+
+    from pyrobosim.planning.unified_planning import UnifiedPlanningPlanner
+
+    planner = UnifiedPlanningPlanner(world)
+    plan = planner.plan(robot, [("Has", "desk", "banana"), ("HasNone", "bathroom", "water")])
+    robot.execute_plan(plan)
+
+By default, Unified Planning picks any installed engine that supports the problem.
+You can instead select an engine by name, for example ``UnifiedPlanningPlanner(world, planner_name="fast-downward-opt")``
+to search for the shortest plan, which takes longer.
+
+Unlike PDDLStream, this planner does not sample continuous parameters such as navigation paths, grasps, or placement poses.
+These are computed by the robot when it executes the plan.
+Objects that are in locations the robot has not yet detected require a ``detect`` action before they can be picked or placed
+when the robot has partial observability of objects.
+
+You can try running a sample script as follows
+
+::
+
+    cd /path/to/pyrobosim/pyrobosim
+    python3 examples/demo_unified_planning.py --example derived --verbose
