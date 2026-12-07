@@ -54,6 +54,7 @@ autodoc_mock_imports = [
     "pyrobosim_msgs",
     "rclpy",
     "std_srvs",
+    "unified_planning",
 ]
 
 # -- Options for HTML output -------------------------------------------------
