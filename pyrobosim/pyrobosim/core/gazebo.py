@@ -3,7 +3,7 @@
 import shutil
 import itertools
 import pathlib
-from shapely.geometry import LineString, Polygon, MultiPolygon
+from shapely.geometry import LineString, Polygon
 from shapely.ops import split
 
 from .hallway import Hallway
@@ -32,6 +32,7 @@ class WorldGazeboExporter:
         self.data_folder = get_data_folder()
         self.default_out_folder = self.data_folder / "worlds"
         self.out_folder = self.default_out_folder
+        self.model_include_text = ""
 
         # Set up template text for string replacement.
         self.template_folder = self.data_folder / "templates"
@@ -52,9 +53,7 @@ class WorldGazeboExporter:
         :param out_folder: The output folder. If not specified, defaults to the PyRoboSim `data/worlds` folder.
         :return: Path to output folder with generated world.
         """
-        world_name = self.world.name
-        if world_name is None:
-            world_name = "gen_world"
+        world_name = self.world.name or "gen_world"
 
         # Set up text to export
         world_text = self.read_template_file(f"world_template_gazebo.sdf")
@@ -66,7 +65,13 @@ class WorldGazeboExporter:
             if out_folder is not None
             else self.default_out_folder
         )
+        out_root = out_folder_or_default.resolve()
         self.out_folder = out_folder_or_default / world_name
+        if self.out_folder.resolve().parent != out_root:
+            raise ValueError(f"Invalid world name: {world_name!r}")
+        if self.out_folder.exists():
+            shutil.rmtree(self.out_folder)
+        self.out_folder.mkdir(parents=True, exist_ok=True)
         self.include_model_paths = set([self.out_folder])
 
         # Convert all the world entities for export
@@ -115,16 +120,19 @@ class WorldGazeboExporter:
         walls_text = walls_text.replace("$POSE", "0 0 0 0 0 0")
         walls_text = walls_text.replace("$STATIC", "1")
         walls_text = walls_text.replace("$LINKS", full_links_text)
-        walls_folder = self.out_folder / "walls"
-        if self.out_folder.exists():
-            shutil.rmtree(self.out_folder)
+        out_root = self.out_folder.resolve()
+        walls_folder = self.out_folder / walls_name
+        if not walls_name or walls_folder.resolve().parent != out_root:
+            raise ValueError(f"Invalid walls_name: {walls_name!r}")
+        if walls_folder.exists():
+            shutil.rmtree(walls_folder)
         walls_folder.mkdir(parents=True, exist_ok=True)
-        with (self.out_folder / walls_name / "model.sdf").open("w") as f:
+        with (walls_folder / "model.sdf").open("w") as f:
             f.write(walls_text)
 
         # Create a config file.
         config_text = self.model_config_template_text.replace("$NAME", walls_name)
-        with (self.out_folder / walls_name / "model.config").open("w") as f:
+        with (walls_folder / "model.config").open("w") as f:
             f.write(config_text)
 
         # Now include the walls model in the world file.
@@ -227,23 +235,55 @@ class WorldGazeboExporter:
         else:
             raise Exception(f"Invalid option specified: {entity_type}")
 
-        # Convert everything to a MultiPolygon for consistency
+        # Convert everything to a list of non-empty Polygons for consistency
         if isinstance(poly, Polygon):
-            polys = MultiPolygon([poly])
+            pending = [] if poly.is_empty else [poly]
+        elif hasattr(poly, "geoms"):
+            pending = [
+                g for g in poly.geoms if isinstance(g, Polygon) and not g.is_empty
+            ]
         else:
-            polys = poly
-        polys = [g for g in polys.geoms]
+            pending = []
 
-        # If the polygon is a closed ring (i.e. has interiors), split it into
-        # two parts along the bounds diagonal to work in Gazebo
+        # If a polygon is a closed ring (i.e. has interiors), split it into
+        # simple polygons without interiors to work in Gazebo.
         # NOTE: This was done since using full closed polygons causes errors in Gazebo
-        for poly in polys:
-            if len(poly.interiors) > 0:
-                xmin, ymin, xmax, ymax = poly.bounds
-                div_line = LineString([(xmin - 1, ymin - 1), (xmax + 1, ymax + 1)])
-                new_polys = split(poly, div_line)
-                polys.remove(poly)
-                polys.extend([p for p in new_polys])
+        polys: list[Polygon] = []
+        while pending:
+            curr_poly = pending.pop(0)
+            num_interiors = len(curr_poly.interiors)
+            if num_interiors == 0:
+                polys.append(curr_poly)
+                continue
+
+            xmin, ymin, xmax, ymax = curr_poly.bounds
+            hole_pt = Polygon(curr_poly.interiors[0]).representative_point()
+            cut_lines = (
+                LineString([(xmin - 1, ymin - 1), (xmax + 1, ymax + 1)]),
+                LineString([(xmin - 1, hole_pt.y), (xmax + 1, hole_pt.y)]),
+                LineString([(hole_pt.x, ymin - 1), (hole_pt.x, ymax + 1)]),
+            )
+            new_polys: list[Polygon] = []
+            for div_line in cut_lines:
+                split_result = split(curr_poly, div_line)
+                candidate = [
+                    g
+                    for g in split_result.geoms
+                    if isinstance(g, Polygon) and not g.is_empty
+                ]
+                remaining = sum(len(p.interiors) for p in candidate)
+                if candidate and remaining < num_interiors:
+                    new_polys = candidate
+                    break
+
+            if new_polys:
+                pending = new_polys + pending
+            else:
+                self.world.logger.warning(
+                    f"Could not split closed polygon for {entity.name}; "
+                    "exporting exterior ring as-is."
+                )
+                polys.append(curr_poly)
 
         # Now create the SDF text for each polygon in the list
         full_text = ""
