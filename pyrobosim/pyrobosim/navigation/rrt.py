@@ -258,7 +258,7 @@ class RRTPlanner(PathPlanner):
         :return: A new node grown from the start node towards the target pose.
         """
         q_start = n_start.pose
-        dist = q_start.get_linear_distance(q_target)
+        dist = q_start.get_linear_distance(q_target, ignore_z=True)
 
         step_dist = self.max_connection_dist
         if dist <= step_dist:
@@ -270,7 +270,11 @@ class RRTPlanner(PathPlanner):
                 y=q_start.y + step_dist * np.sin(theta),
             )
 
-        return Node(q_new, parent=n_start, cost=n_start.cost + dist)
+        return Node(
+            q_new,
+            parent=n_start,
+            cost=n_start.cost + q_start.get_linear_distance(q_new, ignore_z=True),
+        )
 
     def rewire_node(self, graph: SearchGraph, n_tgt: Node) -> None:
         """
@@ -287,33 +291,52 @@ class RRTPlanner(PathPlanner):
         """
         assert (self.world is not None) and (self.robot is not None)
 
-        # First, find the node to rewire, if any
+        old_parent: Node | None = n_tgt.parent
+        if old_parent is None:
+            return
+
+        # Keep descendants parent-first so their cumulative costs can be refreshed.
+        subtree = [n_tgt]
+        subtree_nodes = {n_tgt}
+        for node in subtree:
+            for child in node.neighbors:
+                if child.parent is node and child not in subtree_nodes:
+                    subtree_nodes.add(child)
+                    subtree.append(child)
+
         n_rewire = None
+        best_cost = n_tgt.cost
         for n in graph.nodes:
-            dist = n.pose.get_linear_distance(n_tgt.pose)
-            if (n != n_tgt) and (dist <= self.rewire_radius):
-                alt_cost = n.cost + dist
-                if (alt_cost < n_tgt.cost) and is_connectable(
+            if n is old_parent or n in subtree_nodes:
+                continue
+            dist = n.pose.get_linear_distance(n_tgt.pose, ignore_z=True)
+            alt_cost = n.cost + dist
+            if (
+                dist <= self.rewire_radius
+                and alt_cost < best_cost
+                and is_connectable(
                     n.pose,
                     n_tgt.pose,
                     self.world,
                     self.robot,
                     self.collision_check_step_dist,
                     self.max_connection_dist,
-                ):
-                    n_rewire = n
-                    n_tgt.cost = alt_cost
+                )
+            ):
+                n_rewire = n
+                best_cost = alt_cost
 
-        # If we found a rewire node, do the rewire
         if n_rewire is not None:
+            graph.remove_edge(old_parent, n_tgt)
+            graph.remove_edge(n_tgt, old_parent)
             n_tgt.parent = n_rewire
-            for e in graph.edges:
-                if e.nodeA == n_tgt or e.nodeB == n_tgt:
-                    e.nodeA.neighbors.remove(e.nodeB)
-                    e.nodeB.neighbors.remove(e.nodeA)
-                    graph.edges.remove(e)
-                    break
-            graph.add_edge(n_tgt, n_tgt.parent)
+            n_tgt.cost = best_cost
+            graph.add_edge(n_rewire, n_tgt)
+            for node in subtree[1:]:
+                parent: Node = node.parent
+                node.cost = parent.cost + parent.pose.get_linear_distance(
+                    node.pose, ignore_z=True
+                )
             self.n_rewires += 1
 
     def try_connect_until(
@@ -331,15 +354,11 @@ class RRTPlanner(PathPlanner):
         """
         assert (self.world is not None) and (self.robot is not None)
 
-        # Needed for bidirectional RRT so the connection node is in both trees.
-        if self.bidirectional:
-            n_tgt = copy.deepcopy(n_tgt)
-
         while True:
-            dist = n_curr.pose.get_linear_distance(n_tgt.pose)
+            dist = n_curr.pose.get_linear_distance(n_tgt.pose, ignore_z=True)
 
-            # First, try directly connecting to the goal
-            if dist < self.max_connection_dist and is_connectable(
+            # First, try directly connecting to the goal.
+            if dist <= self.max_connection_dist and is_connectable(
                 n_curr.pose,
                 n_tgt.pose,
                 self.world,
@@ -347,11 +366,17 @@ class RRTPlanner(PathPlanner):
                 self.collision_check_step_dist,
                 self.max_connection_dist,
             ):
-                n_tgt.parent = n_curr
-                graph.nodes.add(n_tgt)
+                # At a bidirectional join, copy only the pose of the other tree's node.
+                terminal = (
+                    Node(copy.deepcopy(n_tgt.pose)) if self.bidirectional else n_tgt
+                )
+                terminal.parent = n_curr
+                terminal.cost = n_curr.cost + dist
+                graph.add_node(terminal)
+                graph.add_edge(n_curr, terminal)
                 if self.rrt_star:
-                    self.rewire_node(graph, n_tgt)
-                return True, n_tgt
+                    self.rewire_node(graph, terminal)
+                return True, terminal
 
             if self.rrt_connect:
                 # If using RRTConnect, keep trying to connect.
@@ -365,6 +390,7 @@ class RRTPlanner(PathPlanner):
                     self.max_connection_dist,
                 ):
                     graph.add_node(n_new)
+                    graph.add_edge(n_curr, n_new)
                     n_curr = n_new
                 else:
                     return False, n_curr
