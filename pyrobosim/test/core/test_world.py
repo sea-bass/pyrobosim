@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from pytest import LogCaptureFixture
 
-from pyrobosim.core import Hallway, Object, World
+from pyrobosim.core import Hallway, Object, Robot, World
 from pyrobosim.utils.general import get_data_folder
 from pyrobosim.utils.pose import Pose
 from pyrobosim.utils.world_collision import check_occupancy, is_connectable
@@ -558,6 +558,61 @@ class TestWorldModeling:
         assert len(TestWorldModeling.world.hallways) == 0
         assert len(TestWorldModeling.world.locations) == 0
         assert len(TestWorldModeling.world.objects) == 0
+
+
+def test_removing_room_updates_occupancy() -> None:
+    world = World()
+    world.add_room(name="room", footprint=[(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    assert not check_occupancy((0, 0), world)
+
+    assert world.remove_room("room")
+    assert check_occupancy((0, 0), world)
+    assert world.total_sensing_polygon.is_empty
+    assert world.total_external_polygon.is_empty
+
+
+@pytest.mark.parametrize("known_closed", [False, True])
+def test_removing_hallway_updates_occupancy(known_closed: bool) -> None:
+    world = World(inflation_radius=0.15)
+    for name, x in [("left", 0), ("right", 4)]:
+        world.add_room(
+            name=name,
+            footprint=[(x - 1, -1), (x + 1, -1), (x + 1, 1), (x - 1, 1)],
+        )
+    hallway = world.add_hallway(room_start="left", room_end="right", width=0.8)
+    assert hallway is not None
+    robot = Robot(name="robot", radius=0.1, partial_obs_hallways=known_closed)
+    world.add_robot(robot, loc="left", pose=Pose())
+
+    assert not check_occupancy((2, 0), world, robot)
+    if known_closed:
+        robot.set_pose(hallway.nav_poses[0])
+        assert robot.close_location().is_success()
+        robot.set_pose(Pose())
+        assert robot.get_known_closed_hallways() == [hallway]
+
+    assert world.remove_hallway(hallway)
+    for observer in (None, robot):
+        assert check_occupancy((2, 0), world, observer)
+        assert not check_occupancy((0, 0), world, observer)
+        # The configured clearance still applies beside the remaining room walls.
+        assert check_occupancy((0, 0.95), world, observer)
+
+    # A replacement should not inherit a deleted hallway's observed closed state.
+    assert world.add_hallway(room_start="left", room_end="right", width=0.8)
+    assert not check_occupancy((2, 0), world, robot)
+
+
+def test_removing_location_updates_occupancy() -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    world.add_room(name="room", footprint=[(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose())
+    assert desk is not None
+    assert check_occupancy((0, 0), world)
+
+    assert world.remove_location(desk)
+    assert not check_occupancy((0, 0), world)
 
 
 if __name__ == "__main__":
