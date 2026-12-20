@@ -296,6 +296,7 @@ class World:
         self.name_to_entity.pop(resolved_room.name)
         self.num_rooms -= 1
         self.update_bounds(entity=resolved_room, remove=True)
+        self.update_polygons()
 
         return True
 
@@ -435,9 +436,11 @@ class World:
             self.name_to_entity.pop(resolved_hallway.reversed_name)
         for room in [resolved_hallway.room_start, resolved_hallway.room_end]:
             room.hallways.remove(resolved_hallway)
-            room.update_collision_polygons()
             room.update_visualization_polygon()
-            self.update_bounds(entity=resolved_hallway, remove=True)
+        for robot in self.robots:
+            robot.recorded_closed_hallways.discard(resolved_hallway)
+        self.update_bounds(entity=resolved_hallway, remove=True)
+        self.update_polygons()
         return True
 
     def remove_all_hallways(self, restart_numbering: bool = True) -> None:
@@ -658,6 +661,7 @@ class World:
         self.name_to_entity.pop(resolved_location.name)
         for spawn in resolved_location.children:
             self.name_to_entity.pop(spawn.name)
+        self.update_polygons()
         return True
 
     def remove_all_locations(self, restart_numbering: bool = True) -> None:
