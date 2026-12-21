@@ -276,6 +276,25 @@ class RRTPlanner(PathPlanner):
             cost=n_start.cost + q_start.get_linear_distance(q_new, ignore_z=True),
         )
 
+    @staticmethod
+    def _is_descendant(node: Node, ancestor: Node, max_steps: int) -> bool:
+        """
+        Checks whether ``node`` lies in the parent-chain subtree of ``ancestor``.
+
+        :param node: Candidate node to check.
+        :param ancestor: Potential ancestor node.
+        :param max_steps: Upper bound on parent hops to guard against cycles.
+        :return: True if ``ancestor`` is an ancestor of ``node``, else False.
+        """
+        curr: Node | None = node.parent
+        for _ in range(max_steps):
+            if curr is None:
+                return False
+            if curr is ancestor:
+                return True
+            curr = curr.parent
+        return True
+
     def rewire_node(self, graph: SearchGraph, n_tgt: Node) -> None:
         """
         Rewires a node in the RRT by checking if switching the parent node to
@@ -291,29 +310,24 @@ class RRTPlanner(PathPlanner):
         """
         assert (self.world is not None) and (self.robot is not None)
 
-        old_parent: Node | None = n_tgt.parent
-        if old_parent is None:
+        prev_parent: Node | None = n_tgt.parent
+        if prev_parent is None:
             return
 
-        # Keep descendants parent-first so their cumulative costs can be refreshed.
-        subtree = [n_tgt]
-        subtree_nodes = {n_tgt}
-        for node in subtree:
-            for child in node.neighbors:
-                if child.parent is node and child not in subtree_nodes:
-                    subtree_nodes.add(child)
-                    subtree.append(child)
+        has_children = any(child.parent is n_tgt for child in n_tgt.neighbors)
+        max_steps = len(graph.nodes)
 
         n_rewire = None
         best_cost = n_tgt.cost
         for n in graph.nodes:
-            if n is old_parent or n in subtree_nodes:
+            if n is n_tgt or n is prev_parent:
                 continue
             dist = n.pose.get_linear_distance(n_tgt.pose, ignore_z=True)
             alt_cost = n.cost + dist
             if (
                 dist <= self.rewire_radius
                 and alt_cost < best_cost
+                and (not has_children or not self._is_descendant(n, n_tgt, max_steps))
                 and is_connectable(
                     n.pose,
                     n_tgt.pose,
@@ -327,16 +341,22 @@ class RRTPlanner(PathPlanner):
                 best_cost = alt_cost
 
         if n_rewire is not None:
-            graph.remove_edge(old_parent, n_tgt)
-            graph.remove_edge(n_tgt, old_parent)
+            graph.remove_edge(prev_parent, n_tgt)
+            graph.remove_edge(n_tgt, prev_parent)
             n_tgt.parent = n_rewire
             n_tgt.cost = best_cost
             graph.add_edge(n_rewire, n_tgt)
-            for node in subtree[1:]:
-                parent: Node = node.parent
-                node.cost = parent.cost + parent.pose.get_linear_distance(
-                    node.pose, ignore_z=True
-                )
+            if has_children:
+                pending = [child for child in n_tgt.neighbors if child.parent is n_tgt]
+                while pending:
+                    node = pending.pop()
+                    parent: Node = node.parent
+                    node.cost = parent.cost + parent.pose.get_linear_distance(
+                        node.pose, ignore_z=True
+                    )
+                    pending.extend(
+                        child for child in node.neighbors if child.parent is node
+                    )
             self.n_rewires += 1
 
     def try_connect_until(
