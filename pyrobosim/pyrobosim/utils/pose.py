@@ -368,7 +368,10 @@ def get_distance(p1: Sequence[float], p2: Sequence[float]) -> float:
     :param p1: Reference point
     :param p2: Target point
     :return: Distance between target pose and reference pose.
+    :raises ValueError: if the points have different dimensions.
     """
+    if len(p1) != len(p2):
+        raise ValueError("Points must have the same number of dimensions.")
     sqrs = [(i - j) ** 2 for i, j in zip(p1, p2)]
     return math.sqrt(sum(sqrs))
 
