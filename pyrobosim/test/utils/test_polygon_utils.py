@@ -159,6 +159,15 @@ def test_sample_from_polygon(caplog: LogCaptureFixture) -> None:
     assert "Exceeded max polygon samples" in caplog.text
 
 
+@pytest.mark.parametrize(
+    "polygon", [Polygon(), inflate_polygon(Polygon(square_coords), -1.0)]
+)
+def test_sample_from_empty_polygon(polygon: Polygon, caplog: LogCaptureFixture) -> None:
+    assert polygon.is_empty
+    assert sample_from_polygon(polygon) == (None, None)
+    assert "Cannot sample from an empty polygon." in caplog.text
+
+
 def test_polygon_from_footprint() -> None:
     # Box type
     footprint = {

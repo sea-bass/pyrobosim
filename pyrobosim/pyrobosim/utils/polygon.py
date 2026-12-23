@@ -226,6 +226,10 @@ def sample_from_polygon(
     :param max_tries: Maximum tries for sampling.
     :return: Sampled pose contained within the polygon. If no pose could be found, returns (None, None)
     """
+    if polygon.is_empty:
+        get_global_logger().warning("Cannot sample from an empty polygon.")
+        return None, None
+
     xmin, ymin, xmax, ymax = polygon.bounds
     for _ in range(max_tries):
         sample_x = np.random.uniform(xmin, xmax)
