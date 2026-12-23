@@ -407,6 +407,10 @@ def test_get_distance() -> None:
     assert get_distance([1.0, 2.0], [1.0, 2.0]) == pytest.approx(0.0)
     assert get_distance([1.0, 2.0], [4.0, -2.0]) == pytest.approx(5.0)
 
+    # Mismatched dimensions must not silently ignore extra coordinates.
+    with pytest.raises(ValueError, match="same number of dimensions"):
+        get_distance([0.0, 0.0], [0.0, 0.0, 10.0])
+
 
 def test_get_bearing_range() -> None:
     """Test the utility function for getting bearing and range between two points."""
