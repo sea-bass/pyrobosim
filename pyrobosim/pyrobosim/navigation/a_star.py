@@ -159,8 +159,8 @@ class AStarPlanner(PathPlanner, AStar):  # type: ignore[misc]
         goal_grid = self.grid.world_to_grid((goal.x, goal.y))
         path = self.astar(start_grid, goal_grid)
 
-        # Apply waypoint reduction if enabled.
-        if self.compress_path:
+        # Apply waypoint reduction if enabled and a path was found.
+        if self.compress_path and path is not None:
             from .occupancy_grid import reduce_waypoints_grid
 
             path = reduce_waypoints_grid(self.grid, list(path))

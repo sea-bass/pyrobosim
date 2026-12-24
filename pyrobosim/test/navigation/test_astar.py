@@ -47,3 +47,23 @@ def test_astar(test_world: World) -> None:
     assert len(compressed_path) <= len(full_path)
     assert compressed_path[0] == start
     assert compressed_path[-1] == goal
+
+
+def test_astar_no_path(test_world: World) -> None:
+    """Test that A* returns an empty path if the goal is unreachable"""
+
+    start = Pose(x=-1.6, y=2.8)
+    goal = Pose(x=20.0, y=20.0)  # Outside the world bounds
+
+    robot = test_world.robots[0]
+    for compress_path in (False, True):
+        astar_planner = AStarPlanner(
+            grid_resolution=0.05,
+            grid_inflation_radius=1.5 * robot.radius,
+            compress_path=compress_path,
+        )
+        robot.set_path_planner(astar_planner)
+        path = astar_planner.plan(start, goal)
+
+        assert path.num_poses == 0
+        assert astar_planner.get_latest_path() == path
