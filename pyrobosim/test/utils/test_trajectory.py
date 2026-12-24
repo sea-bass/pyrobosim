@@ -186,6 +186,29 @@ def test_interpolate_trajectory() -> None:
     assert interpolated_traj.num_points() == 31
 
 
+def test_interpolate_trajectory_3d_rotation() -> None:
+    def rotation_angle(pose_a: Pose, pose_b: Pose) -> float:
+        rot_ab = pose_a.get_rotation_matrix().T @ pose_b.get_rotation_matrix()
+        return float(np.arccos(np.clip((np.trace(rot_ab) - 1.0) / 2.0, -1.0, 1.0)))
+
+    start_pose = Pose()
+    end_pose = Pose(x=1.0, roll=1.0, pitch=0.5, yaw=1.2)
+    traj = Trajectory([0.0, 1.0], [start_pose, end_pose])
+
+    interpolated_traj = interpolate_trajectory(traj, dt=0.5)
+
+    assert interpolated_traj is not None
+    assert interpolated_traj.num_points() == 3
+    assert interpolated_traj.poses[0].is_approx(start_pose)
+    assert interpolated_traj.poses[2].is_approx(end_pose)
+
+    # The middle pose should be halfway along the shortest rotation.
+    mid_pose = interpolated_traj.poses[1]
+    half_angle = 0.5 * rotation_angle(start_pose, end_pose)
+    assert rotation_angle(start_pose, mid_pose) == pytest.approx(half_angle)
+    assert rotation_angle(mid_pose, end_pose) == pytest.approx(half_angle)
+
+
 def test_interpolate_trajectory_duplicate_points(caplog: LogCaptureFixture) -> None:
     path = Path(
         poses=[

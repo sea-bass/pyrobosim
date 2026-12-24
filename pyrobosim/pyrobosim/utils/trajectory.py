@@ -151,16 +151,17 @@ def interpolate_trajectory(traj: Trajectory, dt: float) -> Trajectory | None:
     )
 
     # Set up Slerp interpolation for the angle.
+    # Pose quaternions are [qw, qx, qy, qz], whereas SciPy uses [qx, qy, qz, qw].
     if modified_traj.num_points() > 1:
-        euler_angs = [pose.eul for pose in modified_traj.poses]
-        slerp = Slerp(modified_traj.t_pts, Rotation.from_euler("xyz", euler_angs))
-        eul_interp = [slerp(t).as_euler("xyz", degrees=False) for t in t_interp]
+        quats = np.array([pose.q for pose in modified_traj.poses])
+        slerp = Slerp(modified_traj.t_pts, Rotation.from_quat(quats[:, [1, 2, 3, 0]]))
+        quats_interp = slerp(t_interp).as_quat()[:, [3, 0, 1, 2]]
     else:
-        eul_interp = [modified_traj.poses[-1].eul]
+        quats_interp = np.array([modified_traj.poses[-1].q])
 
     # Package up the interpolated trajectory
     poses_interp = [
-        Pose(x=x, y=y, z=z, roll=eul[0], pitch=eul[1], yaw=eul[2])
-        for x, y, z, eul in zip(x_interp, y_interp, z_interp, eul_interp)
+        Pose(x=x, y=y, z=z, q=q)
+        for x, y, z, q in zip(x_interp, y_interp, z_interp, quats_interp)
     ]
     return Trajectory(t_interp, poses_interp)
