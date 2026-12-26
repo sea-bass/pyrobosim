@@ -336,7 +336,8 @@ def reduce_waypoints_grid(
     i = len(positions) - 1
     while positions and (i >= 0):
         current = positions[i]
-        if grid.has_straight_line_connection(start, current)[0]:
+        # The next waypoint is always reachable, even if the start cell is occupied.
+        if (i == 0) or grid.has_straight_line_connection(start, current)[0]:
             waypoints.append(current)
             start = current
             positions = positions[i + 1 :]

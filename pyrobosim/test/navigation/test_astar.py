@@ -85,3 +85,29 @@ def test_astar_start_and_goal_in_same_cell(test_world: World) -> None:
         robot.set_path_planner(astar_planner)
 
         assert astar_planner.plan(start, goal).poses == [start, goal]
+
+
+def test_astar_compress_path_from_occupied_cell(test_world: World) -> None:
+    """Test path compression if the start is within the grid inflation radius"""
+
+    start = Pose(x=-1.5, y=1.1)
+    goal = Pose(x=2.5, y=3.0)
+
+    robot = test_world.robots[0]
+    paths = []
+    for compress_path in (False, True):
+        astar_planner = AStarPlanner(
+            grid_resolution=0.05,
+            grid_inflation_radius=1.5 * robot.radius,
+            compress_path=compress_path,
+        )
+        robot.set_path_planner(astar_planner)
+        assert astar_planner.grid.is_occupied(
+            astar_planner.grid.world_to_grid((start.x, start.y))
+        )
+        paths.append(astar_planner.plan(start, goal).poses)
+
+    full_path, compressed_path = paths
+    assert 2 < len(compressed_path) < len(full_path)
+    assert compressed_path[0] == start
+    assert compressed_path[-1] == goal
