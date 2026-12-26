@@ -170,6 +170,9 @@ class AStarPlanner(PathPlanner, AStar):  # type: ignore[misc]
             for waypoint in path:
                 world_x, world_y = self.grid.grid_to_world(waypoint)
                 world_path.append(Pose(world_x, world_y))
+            # If the start and goal are in the same grid cell, there is only one waypoint.
+            if len(world_path) == 1:
+                world_path.append(goal)
             # Ensure the start and end poses have the full poses (with yaw) set.
             world_path[0] = start
             world_path[-1] = goal

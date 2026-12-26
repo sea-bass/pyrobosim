@@ -67,3 +67,21 @@ def test_astar_no_path(test_world: World) -> None:
 
         assert path.num_poses == 0
         assert astar_planner.get_latest_path() == path
+
+
+def test_astar_start_and_goal_in_same_cell(test_world: World) -> None:
+    """Test that A* returns the start and goal if they are in the same grid cell"""
+
+    start = Pose(x=-1.6, y=2.8)
+    goal = Pose(x=-1.6, y=2.8, yaw=1.0)
+
+    robot = test_world.robots[0]
+    for compress_path in (False, True):
+        astar_planner = AStarPlanner(
+            grid_resolution=0.05,
+            grid_inflation_radius=1.5 * robot.radius,
+            compress_path=compress_path,
+        )
+        robot.set_path_planner(astar_planner)
+
+        assert astar_planner.plan(start, goal).poses == [start, goal]
