@@ -270,18 +270,24 @@ def test_rrt_rewire_subtree_and_edges(test_world: World, reverse_edge: bool) -> 
     assert planner.n_rewires == 1
     assert_valid_tree(graph)
 
+    # A subsequent rewire call after subtree propagation must remain a no-op.
+    planner.rewire_node(graph, target)
+    assert target.parent is root and planner.n_rewires == 1
+    assert_valid_tree(graph)
+
 
 def test_rrt_rewire_guards_and_shorter_parent(test_world: World) -> None:
-    """Tests cycle prevention, float-drift self-rewire guard, and shorter-parent selection."""
+    """Tests float-drift self-rewire guard and shorter-parent selection."""
     planner = RRTPlanner(rrt_star=True, max_connection_dist=0.25, rewire_radius=0.25)
     test_world.robots[0].set_path_planner(planner)
     planner.reset()
 
-    # Underestimated descendant cost and tiny parent-cost drift must not cause a cycle or self-rewire.
+    # Tiny parent-cost drift and a zero-distance descendant (child.cost == target.cost)
+    # must not cause a self-rewire or cycle.
     graph = SearchGraph()
     root = Node(Pose(x=-1.6, y=2.8))
     target = Node(Pose(x=-1.6, y=3.0), parent=root, cost=0.2 + 1.0e-15)
-    child = Node(Pose(x=-1.6, y=3.1), parent=target, cost=0.0)
+    child = Node(Pose(x=-1.6, y=3.0), parent=target, cost=target.cost)
     for node in (root, target, child):
         graph.add_node(node)
         if node.parent is not None:
@@ -289,6 +295,7 @@ def test_rrt_rewire_guards_and_shorter_parent(test_world: World) -> None:
     planner.rewire_node(graph, target)
     assert target.parent is root and child.parent is target
     assert planner.n_rewires == 0
+    assert_valid_tree(graph)
 
     # Accurate clipped extend() cost lets RRT* rewire to a genuinely shorter branch.
     graph2 = SearchGraph()

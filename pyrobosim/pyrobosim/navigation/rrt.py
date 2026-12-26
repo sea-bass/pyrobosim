@@ -276,25 +276,6 @@ class RRTPlanner(PathPlanner):
             cost=n_start.cost + q_start.get_linear_distance(q_new, ignore_z=True),
         )
 
-    @staticmethod
-    def _is_descendant(node: Node, ancestor: Node, max_steps: int) -> bool:
-        """
-        Checks whether ``node`` lies in the parent-chain subtree of ``ancestor``.
-
-        :param node: Candidate node to check.
-        :param ancestor: Potential ancestor node.
-        :param max_steps: Upper bound on parent hops to guard against cycles.
-        :return: True if ``ancestor`` is an ancestor of ``node``, else False.
-        """
-        curr: Node | None = node.parent
-        for _ in range(max_steps):
-            if curr is None:
-                return False
-            if curr is ancestor:
-                return True
-            curr = curr.parent
-        return True
-
     def rewire_node(self, graph: SearchGraph, n_tgt: Node) -> None:
         """
         Rewires a node in the RRT by checking if switching the parent node to
@@ -314,39 +295,34 @@ class RRTPlanner(PathPlanner):
         if prev_parent is None:
             return
 
-        has_children = any(child.parent is n_tgt for child in n_tgt.neighbors)
-        max_steps = len(graph.nodes)
-
+        # First, find the node to rewire, if any
         n_rewire = None
         best_cost = n_tgt.cost
         for n in graph.nodes:
-            if n is n_tgt or n is prev_parent:
+            if n is n_tgt or n is prev_parent or n.cost >= best_cost:
                 continue
             dist = n.pose.get_linear_distance(n_tgt.pose, ignore_z=True)
-            alt_cost = n.cost + dist
-            if (
-                dist <= self.rewire_radius
-                and alt_cost < best_cost
-                and (not has_children or not self._is_descendant(n, n_tgt, max_steps))
-                and is_connectable(
+            if dist <= self.rewire_radius:
+                alt_cost = n.cost + dist
+                if (alt_cost < best_cost) and is_connectable(
                     n.pose,
                     n_tgt.pose,
                     self.world,
                     self.robot,
                     self.collision_check_step_dist,
                     self.max_connection_dist,
-                )
-            ):
-                n_rewire = n
-                best_cost = alt_cost
+                ):
+                    n_rewire = n
+                    best_cost = alt_cost
 
+        # If we found a rewire node, do the rewire
         if n_rewire is not None:
             graph.remove_edge(prev_parent, n_tgt)
             graph.remove_edge(n_tgt, prev_parent)
             n_tgt.parent = n_rewire
             n_tgt.cost = best_cost
             graph.add_edge(n_rewire, n_tgt)
-            if has_children:
+            if len(n_tgt.neighbors) > 1:
                 pending = [child for child in n_tgt.neighbors if child.parent is n_tgt]
                 while pending:
                     node = pending.pop()
