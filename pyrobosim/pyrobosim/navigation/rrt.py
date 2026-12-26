@@ -322,17 +322,16 @@ class RRTPlanner(PathPlanner):
             n_tgt.parent = n_rewire
             n_tgt.cost = best_cost
             graph.add_edge(n_rewire, n_tgt)
-            if len(n_tgt.neighbors) > 1:
-                pending = [child for child in n_tgt.neighbors if child.parent is n_tgt]
-                while pending:
-                    node = pending.pop()
-                    parent: Node = node.parent
-                    node.cost = parent.cost + parent.pose.get_linear_distance(
-                        node.pose, ignore_z=True
-                    )
-                    pending.extend(
-                        child for child in node.neighbors if child.parent is node
-                    )
+            pending = [child for child in n_tgt.neighbors if child.parent is n_tgt]
+            while pending:
+                node = pending.pop()
+                parent: Node = node.parent
+                node.cost = parent.cost + parent.pose.get_linear_distance(
+                    node.pose, ignore_z=True
+                )
+                pending.extend(
+                    child for child in node.neighbors if child.parent is node
+                )
             self.n_rewires += 1
 
     def try_connect_until(

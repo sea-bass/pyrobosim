@@ -2,8 +2,6 @@
 
 """Unit tests for the RRT planner"""
 
-from math import isclose
-
 import numpy as np
 import pytest
 from pytest import LogCaptureFixture
@@ -31,10 +29,11 @@ def assert_valid_tree(graph: SearchGraph) -> None:
         frozenset((edge.nodeA, edge.nodeB)) for edge in graph.edges
     } == expected_edges
     for edge in graph.edges:
-        assert isclose(
+        assert np.allclose(
             edge.cost,
             edge.nodeA.pose.get_linear_distance(edge.nodeB.pose, ignore_z=True),
-            rel_tol=1.0e-10,
+            rtol=1.0e-10,
+            atol=0.0,
         )
 
     for node in graph.nodes:
@@ -47,7 +46,7 @@ def assert_valid_tree(graph: SearchGraph) -> None:
             assert curr.parent in graph.nodes
             cost += curr.pose.get_linear_distance(curr.parent.pose, ignore_z=True)
             curr = curr.parent
-        assert isclose(node.cost, cost, rel_tol=1.0e-10)
+        assert np.allclose(node.cost, cost, rtol=1.0e-10, atol=0.0)
         assert node.neighbors == {
             nb for edge in expected_edges if node in edge for nb in edge - {node}
         }
