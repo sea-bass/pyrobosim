@@ -86,3 +86,28 @@ def test_lidar_2d_ranges() -> None:
     lidar.update()
     assert lidar.get_measurement() == pytest.approx([0.0, 0.0, 0.0, 0.0])
     assert len(lidar.lidar_lines) == 0
+
+
+def test_lidar_2d_angles_within_limits() -> None:
+    """The beam angles never exceed the maximum angle, even if the resolution does not divide the range."""
+    lidar = Lidar2D(
+        update_rate_s=0.1,
+        angle_units="degrees",
+        min_angle=-180.0,
+        max_angle=180.0,
+        angular_resolution=7.0,
+        max_range_m=2.0,
+    )
+    assert np.degrees(lidar.angles[0]) == pytest.approx(-180.0)
+    assert np.degrees(lidar.angles[-1]) == pytest.approx(177.0)
+
+    lidar = Lidar2D(
+        update_rate_s=0.1,
+        angle_units="degrees",
+        min_angle=-120.0,
+        max_angle=120.0,
+        angular_resolution=5.0,
+        max_range_m=2.0,
+    )
+    assert lidar.num_beams == 49
+    assert np.degrees(lidar.angles[-1]) == pytest.approx(120.0)

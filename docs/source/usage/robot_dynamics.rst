@@ -42,9 +42,6 @@ For example, you can create a simulation loop as follows:
                 robot.set_pose(new_pose)
             time.sleep(dt)
 
-Note that the ability to pass in a world and check collisions is optional.
-If you want to optimize for speed and do not need collision checking, you can disable this.
-
 You can check whether a robot's previous velocity command caused a collision.
 
 .. code-block:: python
@@ -82,7 +79,7 @@ You can do this as follows, using our ``command_robots()`` function above.
     from pyrobosim.web import start_ui
 
     # Command robots on a separate thread.
-    robot_commands_thread = Thread(target=lambda: command_robots(world))
+    robot_commands_thread = Thread(target=lambda: command_robots(world), daemon=True)
     robot_commands_thread.start()
 
     # Start the UI on the main thread.

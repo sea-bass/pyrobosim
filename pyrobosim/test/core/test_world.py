@@ -864,3 +864,28 @@ def test_get_location_from_pose_near_location() -> None:
     pose = Pose(x=table.polygon.bounds[2] + 0.05, y=0.0)
     assert not room.is_collision_free(pose)
     assert world.get_location_from_pose(pose) == room
+
+
+def test_remove_held_object_and_robot() -> None:
+    """Removing a held object, or the robot holding it, leaves no dangling references."""
+    world = World()
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    world.add_location(category="table", parent="room", pose=Pose())
+    robot = Robot(name="robot")
+    world.add_robot(robot, loc="room")
+
+    apple = world.add_object(category="apple", parent="table0")
+    assert apple is not None
+    robot._attach_object(apple)
+    assert world.remove_object(apple)
+    assert robot.manipulated_object is None
+
+    banana = world.add_object(category="banana", parent="table0")
+    assert banana is not None
+    robot._attach_object(banana)
+    assert world.remove_robot(robot)
+    assert len(world.objects) == 0

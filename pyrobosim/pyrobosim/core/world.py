@@ -1102,6 +1102,9 @@ class World:
         self.num_objects -= 1
         if resolved_object.parent is not None:
             resolved_object.parent.children.remove(resolved_object)
+        for robot in self.robots:
+            if robot.manipulated_object == resolved_object:
+                robot.manipulated_object = None
         if show:
             self.mark_changed()
         return True
@@ -1254,6 +1257,10 @@ class World:
         if resolved_robot is None:
             self.logger.warning(f"Could not find robot {robot} to remove.")
             return False
+
+        # An object held by the robot is removed along with it.
+        if resolved_robot.manipulated_object is not None:
+            self.remove_object(resolved_robot.manipulated_object, show=False)
 
         self.robots.remove(resolved_robot)
         self.name_to_entity.pop(resolved_robot.name)

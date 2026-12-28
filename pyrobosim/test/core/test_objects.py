@@ -81,3 +81,21 @@ class TestObjects:
         assert world.num_objects == 1
         assert world.objects[0].name == "banana0"
         assert world.objects[0].parent.parent == table
+
+
+def test_grasp_cuboid_pose() -> None:
+    """The grasp cuboid of a symmetric object is centered at the object's pose in the world."""
+    world = World()
+    world.set_metadata(
+        locations=pathlib.Path(data_folder) / "example_location_data.yaml",
+        objects=pathlib.Path(data_folder) / "example_object_data.yaml",
+    )
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    table = world.add_location(category="table", parent="room", pose=Pose(x=1.0))
+    apple = world.add_object(category="apple", parent=table)
+    assert apple is not None
+
+    cuboid_pose = apple.get_grasp_cuboid_pose()
+    assert abs(cuboid_pose.x - apple.pose.x) < 1e-6
+    assert abs(cuboid_pose.y - apple.pose.y) < 1e-6
+    assert abs(cuboid_pose.z - apple.pose.z) < 1e-6

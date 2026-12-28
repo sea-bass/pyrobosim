@@ -42,6 +42,7 @@ First, you want subclass from the ``Sensor`` class and create a constructor as f
         ) -> None:
             super().__init__()
             self.update_rate_s = update_rate_s
+            self.initial_value = initial_value
             self.latest_value = initial_value
 
 
@@ -127,12 +128,12 @@ At this point, you can import your own sensor in code and load it dynamically us
 .. code-block:: yaml
 
     robots:
-      name: robot
-      sensors:
-        my_cool_sensor:
-          type: my_sensor
-          update_rate_s: 0.1
-          initial_value: 42
+      - name: robot
+        sensors:
+          my_cool_sensor:
+            type: my_sensor
+            update_rate_s: 0.1
+            initial_value: 42
 
 If you would like to implement your own sensor, it is highly recommended to look at the existing sensor implementations as a reference.
 You can also always ask the maintainers through a Git issue!

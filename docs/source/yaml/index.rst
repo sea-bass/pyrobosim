@@ -30,11 +30,11 @@ For the programmatic approach, you can create a world as follows either using ``
    )
 
    # Then, you can add the other entities
-   world.add_robot(...)
    world.add_room(...)
    world.add_hallway(...)
    world.add_location(...)
    world.add_object(...)
+   world.add_robot(...)
 
 
 For the YAML approach, you can directly point to the location and object metadata in the world YAML file itself.

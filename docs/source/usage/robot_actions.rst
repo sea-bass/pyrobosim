@@ -75,7 +75,7 @@ Both actions and plans return an :py:class:`pyrobosim.planning.actions.Execution
 
 You can cancel actions and plans that are executing on a robot using its :py:meth:`pyrobosim.core.robot.Robot.cancel_actions` method.
 
-The ROS 2 interface also supports sending and canceling actions and plans, with the ``pyrobosim_msgs.action.ExecuteTaskAction`` and ``pyrobosim.action.ExecuteTaskPlan`` actions, respectively.
+The ROS 2 interface also supports sending and canceling actions and plans, with the ``pyrobosim_msgs.action.ExecuteTaskAction`` and ``pyrobosim_msgs.action.ExecuteTaskPlan`` actions, respectively.
 You can try it out with the following example.
 
 ::

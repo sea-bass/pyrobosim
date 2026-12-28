@@ -21,6 +21,7 @@ Note that the parent class' method can be called using ``super().reset()``, whic
 
 .. code-block:: python
 
+    from pyrobosim.navigation.occupancy_grid import OccupancyGrid
     from pyrobosim.navigation.types import PathPlanner
     from pyrobosim.utils.path import Path
 
@@ -35,15 +36,17 @@ Note that the parent class' method can be called using ``super().reset()``, whic
             grid_inflation_radius: float,
         ) -> None:
             super().__init__()
+            self.grid_resolution = grid_resolution
+            self.grid_inflation_radius = grid_inflation_radius
             self.reset()
 
         def reset(self) -> None:
             super().reset()
             if self.world is not None:
                 self.grid = OccupancyGrid.from_world(
-                    world,
-                    resolution=grid_resolution,
-                    inflation_radius=grid_inflation_radius,
+                    self.world,
+                    resolution=self.grid_resolution,
+                    inflation_radius=self.grid_inflation_radius,
                 )
 
 Then, you need to implement the actual path planning.
@@ -64,11 +67,11 @@ This is done using a ``plan()`` method that accepts a start and goal pose and re
                 planning_time=time.time() - t_start
             )
 
-For visualization, you can provide ``get_graphs()`` and ``get_latest_paths()`` methods.
+For visualization, you can provide ``get_graphs()`` and ``get_latest_path()`` methods.
 
 .. code-block:: python
 
-    from pyrobosim.utils.search_graph.SearchGraph
+    from pyrobosim.utils.search_graph import SearchGraph
 
         def plan(self, start: Pose, goal: Pose) -> Path:
             t_start = time.time()
@@ -83,7 +86,7 @@ For visualization, you can provide ``get_graphs()`` and ``get_latest_paths()`` m
             return self.latest_path
 
         def get_graphs(self) -> list[SearchGraph]:
-            return [SearchGraph()]
+            return [self.search_graph]
 
         def get_latest_path(self) -> Path:
             return self.latest_path
@@ -115,11 +118,11 @@ At this point, you can import your own path planner in code and load it dynamica
 .. code-block:: yaml
 
     robots:
-      name: robot
-      path_planner:
-        type: my_planner
-        grid_resolution: 0.01
-        grid_inflation_radius: 0.1
+      - name: robot
+        path_planner:
+          type: my_planner
+          grid_resolution: 0.01
+          grid_inflation_radius: 0.1
 
 If you would like to implement your own path planner, it is highly recommended to look at the existing planner implementations as a reference.
 You can also always ask the maintainers through a Git issue!
