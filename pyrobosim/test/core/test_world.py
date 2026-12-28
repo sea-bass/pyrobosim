@@ -433,6 +433,19 @@ class TestWorldModeling:
             step_dist=0.5,
         )
 
+        # The goal itself must be checked, even if it is closer than the step distance.
+        pose_start = Pose(x=1.425, y=0.5)
+        pose_goal = Pose(x=1.453, y=0.5)
+        assert not check_occupancy(pose_start, TestWorldModeling.world)
+        assert check_occupancy(pose_goal, TestWorldModeling.world)
+        for step_dist in (0.01, 0.1):
+            assert not is_connectable(
+                pose_start,
+                pose_goal,
+                TestWorldModeling.world,
+                step_dist=step_dist,
+            )
+
     @staticmethod
     @pytest.mark.dependency(  # type: ignore[misc]
         depends=[
