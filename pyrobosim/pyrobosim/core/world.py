@@ -1582,6 +1582,11 @@ class World:
             if loc is not None:
                 return loc
 
+        # A pose in collision inside a hallway (for example, next to its walls) is still in that hallway.
+        for hallway in self.hallways:
+            if shapely.intersects_xy(hallway.polygon, pose.x, pose.y):
+                return hallway
+
         # No valid location was found.
         return None
 

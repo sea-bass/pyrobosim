@@ -866,6 +866,23 @@ def test_get_location_from_pose_near_location() -> None:
     assert world.get_location_from_pose(pose) == room
 
 
+def test_get_location_from_pose_near_hallway_wall() -> None:
+    """A pose in collision next to a hallway wall is still in that hallway."""
+    world = World(inflation_radius=0.1)
+    world.add_room(name="room_a", footprint=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    world.add_room(name="room_b", footprint=[(3, 0), (4, 0), (4, 1), (3, 1)])
+    hallway = world.add_hallway(room_start="room_a", room_end="room_b", width=0.4)
+    assert hallway is not None
+
+    # Between the rooms, inside the hallway but within the inflation radius of its wall.
+    pose = Pose(x=2.0, y=0.65)
+    assert not hallway.is_collision_free(pose)
+    assert world.get_location_from_pose(pose) == hallway
+
+    # Outside the hallway entirely.
+    assert world.get_location_from_pose(Pose(x=2.0, y=2.0)) is None
+
+
 def test_remove_held_object_and_robot() -> None:
     """Removing a held object, or the robot holding it, leaves no dangling references."""
     world = World()
