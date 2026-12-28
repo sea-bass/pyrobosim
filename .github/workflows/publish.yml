@@ -1,7 +1,7 @@
 name: publish-pypi
 
 on:
-  # Publish whenever a tag of the form x.y.z (e.g., 5.0.1) is pushed
+  # Publish whenever a tag of the form x.y.z (e.g., 5.0.2) is pushed
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
