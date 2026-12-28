@@ -73,8 +73,8 @@ class World:
         self.object_instance_counts: dict[str, int] = {}
 
         # World bounds, will be set by update_bounds()
-        self.x_bounds = None
-        self.y_bounds = None
+        self.x_bounds: list[float] | None = None
+        self.y_bounds: list[float] | None = None
 
         # Polygons for collision checking and sensing
         self.total_internal_polygon = Polygon()
@@ -258,10 +258,6 @@ class World:
         self.rooms.append(room)
         self.name_to_entity[room.name] = room
         self.num_rooms += 1
-        self.update_bounds(entity=room)
-
-        # Update the room collision polygon based on the world inflation radius
-        room.update_collision_polygons(self.inflation_radius)
         self.update_polygons()
 
         room.add_graph_nodes()
@@ -295,7 +291,6 @@ class World:
         self.rooms.remove(resolved_room)
         self.name_to_entity.pop(resolved_room.name)
         self.num_rooms -= 1
-        self.update_bounds(entity=resolved_room, remove=True)
         self.update_polygons()
 
         return True
@@ -400,8 +395,6 @@ class World:
             self.hallway_instance_counts[ordered_rooms] = 0
         self.hallway_instance_counts[ordered_rooms] += 1
         self.num_hallways += 1
-        hallway.update_collision_polygons(self.inflation_radius)
-        self.update_bounds(entity=hallway)
         self.update_polygons()
 
         hallway.add_graph_nodes()
@@ -439,7 +432,6 @@ class World:
             room.update_visualization_polygon()
         for robot in self.robots:
             robot.recorded_closed_hallways.discard(resolved_hallway)
-        self.update_bounds(entity=resolved_hallway, remove=True)
         self.update_polygons()
         return True
 
@@ -528,11 +520,8 @@ class World:
             return None
 
         # Do all the necessary bookkeeping
-        loc.update_collision_polygon(self.inflation_radius)
         loc.create_spawn_locations()
-        loc.add_graph_nodes()
         loc.parent.locations.append(loc)
-        loc.parent.update_collision_polygons(self.inflation_radius)
         self.locations.append(loc)
         self.object_spawns.extend(
             [spawn for spawn in loc.children if isinstance(spawn, ObjectSpawn)]
@@ -571,13 +560,14 @@ class World:
         elif isinstance(location, Location):
             resolved_location = location
 
-        if resolved_location is None:
+        if resolved_location not in self.locations:
             self.logger.warning("Could not find location. Not updating.")
             return False
 
-        assert isinstance(resolved_location.parent, Room)
+        current_room = resolved_location.parent
+        assert isinstance(current_room, Room)
         if room is None:
-            room = resolved_location.parent
+            room = current_room
         else:
             if isinstance(room, str):
                 room = self.get_room_by_name(room)
@@ -608,13 +598,24 @@ class World:
             )
             return False
 
-        # If we passed all checks, update the polygon.
-        set_parent(resolved_location, room)
+        # If we passed all checks, move the location and the objects on it.
+        if room is not current_room:
+            current_room.locations.remove(resolved_location)
+            room.locations.append(resolved_location)
+            set_parent(resolved_location, room)
+        tform = pose.get_transform_matrix() @ np.linalg.inv(
+            resolved_location.pose.get_transform_matrix()
+        )
         resolved_location.set_pose(pose)
         resolved_location.create_polygons(self.inflation_radius)
         for spawn in resolved_location.children:
             assert isinstance(spawn, ObjectSpawn)
             spawn.set_pose_from_parent()
+            for obj in spawn.children:
+                assert isinstance(obj, Object)
+                obj.pose = Pose.from_transform(tform @ obj.pose.get_transform_matrix())
+                obj.create_polygons()
+        self.update_polygons()
         self.mark_changed()
         return True
 
@@ -657,7 +658,6 @@ class World:
         room = resolved_location.parent
         if isinstance(room, Room):
             room.locations.remove(resolved_location)
-            room.update_collision_polygons(self.inflation_radius)
         self.name_to_entity.pop(resolved_location.name)
         for spawn in resolved_location.children:
             self.name_to_entity.pop(spawn.name)
@@ -1265,56 +1265,21 @@ class World:
         :param inflation_radius: Inflation radius, in meters.
         """
         self.inflation_radius = inflation_radius
-        for loc in self.locations:
-            loc.update_collision_polygon(self.inflation_radius)
-        for room in self.rooms:
-            room.update_collision_polygons(self.inflation_radius)
-        for hallway in self.hallways:
-            hallway.update_collision_polygons(self.inflation_radius)
         self.update_polygons()
 
-    def update_bounds(self, entity: Entity, remove: bool = False) -> None:
-        """
-        Updates the X and Y bounds of the world.
+    def update_bounds(self) -> None:
+        """Updates the X and Y bounds of the world from its rooms and hallways."""
+        polygons = [
+            entity.polygon for entity in itertools.chain(self.rooms, self.hallways)
+        ]
+        if len(polygons) == 0:
+            self.x_bounds = None
+            self.y_bounds = None
+            return
 
-        :param entity: The entity that is being added or removed
-        :param remove: Specifies if the update is due to removal of an entity.
-        """
-        if isinstance(entity, (Room, Hallway)):
-            xmin, ymin, xmax, ymax = entity.polygon.bounds
-
-            # Simply assign the bounds when adding the first entity.
-            if (self.x_bounds is None) or (self.y_bounds is None):
-                self.x_bounds = [xmin, xmax]  # type: ignore[assignment]
-                self.y_bounds = [ymin, ymax]  # type: ignore[assignment]
-                return
-
-            if remove:
-                sets_x_bounds = (self.x_bounds[0] == xmin) or (self.x_bounds[1] == xmax)
-                sets_y_bounds = (self.y_bounds[0] == ymin) or (self.y_bounds[1] == ymin)
-                is_last_room = len(self.rooms) == 0 and isinstance(entity, Room)
-                # Only update if the Room/Hallway being removed affects the bounds
-                if sets_x_bounds or sets_y_bounds:
-                    for other_entity in itertools.chain(self.rooms, self.hallways):
-                        xmin, ymin, xmax, ymax = other_entity.polygon.bounds
-                        self.x_bounds[0] = min(self.x_bounds[0], xmin)
-                        self.x_bounds[1] = max(self.x_bounds[1], xmax)
-                        self.y_bounds[0] = min(self.y_bounds[0], ymin)
-                        self.y_bounds[1] = max(self.y_bounds[1], ymax)
-                if is_last_room:
-                    # When last room has been deleted
-                    self.x_bounds = None
-                    self.y_bounds = None
-            else:
-                # Adding a Room/Hallway
-                self.x_bounds[0] = min(self.x_bounds[0], xmin)
-                self.x_bounds[1] = max(self.x_bounds[1], xmax)
-                self.y_bounds[0] = min(self.y_bounds[0], ymin)
-                self.y_bounds[1] = max(self.y_bounds[1], ymax)
-        else:
-            self.logger.warning(
-                f"Updating bounds with unsupported entity type {type(entity)}"
-            )
+        xmin, ymin, xmax, ymax = shapely.total_bounds(polygons).tolist()
+        self.x_bounds = [xmin, xmax]
+        self.y_bounds = [ymin, ymax]
 
     ################################
     # Lookup Functionality Methods #
@@ -1721,8 +1686,19 @@ class World:
     #######################
     def update_polygons(self) -> None:
         """
-        Updates the world's collision polygons when an entity is added or removed.
+        Updates all the collision polygons, navigation poses, and bounds in the world.
         """
+        for loc in self.locations:
+            loc.update_collision_polygon(self.inflation_radius)
+        for room in self.rooms:
+            room.update_collision_polygons(self.inflation_radius)
+        for hallway in self.hallways:
+            hallway.update_collision_polygons(self.inflation_radius)
+        for loc in self.locations:
+            loc.update_nav_poses()
+            loc.add_graph_nodes()
+        self.update_bounds()
+
         self.total_internal_polygon = unary_union(
             [
                 entity.internal_collision_polygon
