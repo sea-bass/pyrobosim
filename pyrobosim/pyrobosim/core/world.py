@@ -513,7 +513,11 @@ class World:
             self.logger.warning("Location instance or parent must be specified.")
             return None
 
-        assert isinstance(loc.parent, Room)
+        if not isinstance(loc.parent, Room):
+            self.logger.warning(
+                f"Location {loc.name} must have a valid room as its parent. Cannot add."
+            )
+            return None
 
         # Check for duplicate names.
         if loc.name in self.get_location_names():

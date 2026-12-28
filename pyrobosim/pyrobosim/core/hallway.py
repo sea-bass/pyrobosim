@@ -64,6 +64,10 @@ class Hallway(Entity):
         # Validate input
         if width <= 0.0:
             raise ValueError("width must be a positive value.")
+        if room_start is room_end:
+            raise ValueError("room_start and room_end must be different rooms.")
+        if conn_method == "points" and len(conn_points) < 2:
+            raise ValueError("conn_points must contain at least 2 points.")
 
         # Unpack input
         super().__init__(name=name)

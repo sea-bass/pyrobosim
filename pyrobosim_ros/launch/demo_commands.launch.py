@@ -17,21 +17,6 @@ def generate_launch_description() -> LaunchDescription:
         default_value="plan",
         description="Command mode (action or plan)",
     )
-    action_delay_arg = DeclareLaunchArgument(
-        "action_delay",
-        default_value="0.0",
-        description="The action delay, in seconds",
-    )
-    action_success_probability_arg = DeclareLaunchArgument(
-        "action_success_probability",
-        default_value="1.0",
-        description="The action success probability, in the range (0, 1)",
-    )
-    action_rng_seed_arg = DeclareLaunchArgument(
-        "action_rng_seed",
-        default_value="-1",
-        description="The random number generator seed. Defaults to -1, or nondeterministic.",
-    )
     send_cancel_arg = DeclareLaunchArgument(
         "send_cancel",
         default_value="False",
@@ -54,11 +39,6 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             {
                 "mode": LaunchConfiguration("mode"),
-                "action_delay": LaunchConfiguration("action_delay"),
-                "action_success_probability": LaunchConfiguration(
-                    "action_success_probability"
-                ),
-                "action_rng_seed": LaunchConfiguration("action_rng_seed"),
                 "send_cancel": LaunchConfiguration("send_cancel"),
             }
         ],
@@ -68,9 +48,6 @@ def generate_launch_description() -> LaunchDescription:
         [
             world_file_arg,
             mode_arg,
-            action_delay_arg,
-            action_success_probability_arg,
-            action_rng_seed_arg,
             send_cancel_arg,
             world_node,
             command_node,

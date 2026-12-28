@@ -36,6 +36,9 @@ def is_connectable(
     :param max_dist: The maximum allowed connection distance.
     :return: True if poses can be connected, else False.
     """
+    if step_dist <= 0.0:
+        raise ValueError("step_dist must be a positive value.")
+
     # Trivial case where nodes are identical.
     if start == goal:
         return True

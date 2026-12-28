@@ -46,6 +46,13 @@ class ConstantVelocityExecutor(PathExecutor):
         :param lidar_sensor_name: Name of the lidar sensor to use for detecting closed hallways.
         :param lidar_sensor_measurement_dt: Time step for taking lidar sensor measurement, in seconds.
         """
+        if dt <= 0.0:
+            raise ValueError("dt must be a positive value.")
+        if linear_velocity <= 0.0:
+            raise ValueError("linear_velocity must be a positive value.")
+        if (max_angular_velocity is not None) and (max_angular_velocity <= 0.0):
+            raise ValueError("max_angular_velocity must be a positive value.")
+
         super().__init__()
         self.dt = dt
         self.linear_velocity = linear_velocity
@@ -80,7 +87,7 @@ class ConstantVelocityExecutor(PathExecutor):
 
         :param path: Path to execute on the robot.
         :param realtime_factor: A multiplier on the execution time relative to
-            real time. Defaults to 1.0. If negative, runs as quickly as possible.
+            real time. Defaults to 1.0. If zero or negative, runs as quickly as possible.
         :param battery_usage: Robot battery usage per unit distance.
         :return: An object describing the execution result.
         """
@@ -133,7 +140,7 @@ class ConstantVelocityExecutor(PathExecutor):
         # Execute the trajectory.
         status = ExecutionStatus.SUCCESS
         message = ""
-        sleep_time = self.dt / realtime_factor
+        sleep_time = self.dt / realtime_factor if realtime_factor > 0.0 else 0.0
         prev_pose = traj_interp.poses[0]
         for i in range(traj_interp.num_points()):
             start_time = time.time()

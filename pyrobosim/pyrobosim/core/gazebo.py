@@ -237,13 +237,15 @@ class WorldGazeboExporter:
         # If the polygon is a closed ring (i.e. has interiors), split it into
         # two parts along the bounds diagonal to work in Gazebo
         # NOTE: This was done since using full closed polygons causes errors in Gazebo
+        split_polys = []
         for poly in polys:
             if len(poly.interiors) > 0:
                 xmin, ymin, xmax, ymax = poly.bounds
                 div_line = LineString([(xmin - 1, ymin - 1), (xmax + 1, ymax + 1)])
-                new_polys = split(poly, div_line)
-                polys.remove(poly)
-                polys.extend([p for p in new_polys])
+                split_polys.extend(split(poly, div_line).geoms)
+            else:
+                split_polys.append(poly)
+        polys = split_polys
 
         # Now create the SDF text for each polygon in the list
         full_text = ""

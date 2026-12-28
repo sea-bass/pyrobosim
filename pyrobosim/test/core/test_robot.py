@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from pytest import CaptureFixture, LogCaptureFixture
 
-from pyrobosim.core import Pose, Robot, WorldYamlLoader
+from pyrobosim.core import Pose, Robot, World, WorldYamlLoader
 from pyrobosim.navigation.execution import ConstantVelocityExecutor
 from pyrobosim.navigation.world_graph import WorldGraphPlanner
 from pyrobosim.planning.actions import (
@@ -689,3 +689,27 @@ class TestRobot:
         robot.location = self.test_world.get_entity_by_name("table0_tabletop")
         robot.detect_objects()
         assert len(robot.get_known_objects()) == 2
+
+
+def test_path_executor_invalid_args() -> None:
+    """The path executor rejects non-positive time steps and velocities."""
+    for kwargs, name in (
+        ({"dt": 0.0}, "dt"),
+        ({"linear_velocity": 0.0}, "linear_velocity"),
+        ({"max_angular_velocity": -1.0}, "max_angular_velocity"),
+    ):
+        with pytest.raises(ValueError) as exc_info:
+            ConstantVelocityExecutor(**kwargs)  # type: ignore[arg-type]
+        assert str(exc_info.value) == f"{name} must be a positive value."
+
+
+def test_robot_follow_path_zero_realtime_factor() -> None:
+    """A zero realtime factor runs as quickly as possible instead of dividing by zero."""
+    world = World()
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    robot = Robot(name="robot", path_executor=ConstantVelocityExecutor())
+    world.add_robot(robot, pose=Pose())
+
+    path = Path(poses=[Pose(), Pose(x=1.0)])
+    assert robot.follow_path(path, realtime_factor=0.0).is_success()
+    assert robot.get_pose().x == pytest.approx(1.0)

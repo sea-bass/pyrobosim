@@ -24,3 +24,14 @@ def test_export_gazebo(test_world: World) -> None:
     exporter = WorldGazeboExporter(test_world)
     world_folder = exporter.export(out_folder=output_folder)
     assert world_folder == pathlib.Path(output_folder) / test_world.name
+
+
+def test_export_gazebo_room_without_hallways() -> None:
+    """Exports a world whose room walls form a closed ring, since no hallway cuts through them."""
+    world = World()
+    world.add_room(name="room", footprint=[(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    output_folder = tempfile.mkdtemp()
+
+    world_folder = WorldGazeboExporter(world).export(out_folder=output_folder)
+    model_text = (world_folder / "walls" / "model.sdf").read_text()
+    assert model_text.count("<link") == 2

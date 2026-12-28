@@ -889,3 +889,25 @@ def test_remove_held_object_and_robot() -> None:
     robot._attach_object(banana)
     assert world.remove_robot(robot)
     assert len(world.objects) == 0
+
+
+def test_add_location_invalid_parent(caplog: LogCaptureFixture) -> None:
+    """A location whose parent is not a room in the world is not added."""
+    world = World()
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+
+    assert world.add_location(category="table", parent="bad_room") is None
+    assert "must have a valid room as its parent" in caplog.text
+    assert len(world.locations) == 0
+
+
+def test_is_connectable_invalid_step_dist() -> None:
+    world = World()
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    with pytest.raises(ValueError) as exc_info:
+        is_connectable(Pose(), Pose(x=1.0), world, step_dist=0.0)
+    assert str(exc_info.value) == "step_dist must be a positive value."

@@ -975,3 +975,16 @@ def test_yaml_write_and_load_held_object() -> None:
     # Avoids sensor thread deadlock at shutdown.
     world.shutdown()
     reloaded_world.shutdown()
+
+
+def test_yaml_load_empty_sections() -> None:
+    """Empty sections, or an empty world description, are treated as missing."""
+    world = WorldYamlLoader().from_yaml(
+        {"params": None, "metadata": None, "rooms": None, "hallways": None}
+        | {"locations": None, "objects": None, "robots": None}
+    )
+    assert len(world.rooms) == 0
+    assert len(world.robots) == 0
+
+    world = WorldYamlLoader().from_yaml(None)
+    assert len(world.rooms) == 0
