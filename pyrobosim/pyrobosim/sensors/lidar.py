@@ -4,13 +4,11 @@ import time
 from typing import Any, Iterable
 
 import numpy as np
-from shapely import get_parts, intersects, intersection_all
-from shapely.geometry import LineString, MultiLineString
+from shapely import difference, distance, intersection, linestrings
+from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
 from .types import Sensor
-
-from ..utils.polygon import transform_polygon
 
 
 class Lidar2D(Sensor):
@@ -58,48 +56,48 @@ class Lidar2D(Sensor):
             * units_scaling
         )
         self.num_beams = len(self.angles)
-        self.orig_lidar_lines = MultiLineString(
-            [
-                np.array(
-                    [
-                        [0.0, 0.0],
-                        [max_range_m * np.cos(angle), max_range_m * np.sin(angle)],
-                    ]
-                )
-                for angle in self.angles
-            ]
-        )
+        self.ranges = np.array([])
         self.lidar_lines: list[LineString] = []
-        self.lidar_coords = [line.coords for line in self.orig_lidar_lines.geoms]
+        self.lidar_coords: list[np.ndarray] = []
 
     def update(self) -> None:
         """Performs the lidar calculation."""
         if (self.robot is None) or (self.robot.world is None):
             return
+        world = self.robot.world
 
-        if self.robot.world:
-            # Need to extract the robot polygon here to prevent syncing issues.
-            robot_polygon = self.robot.polygon
-            lines = (
-                intersection_all(
-                    [
-                        transform_polygon(self.orig_lidar_lines, self.robot.get_pose()),
-                        self.robot.world.total_external_polygon,
-                    ]
-                )
-                .difference(
-                    unary_union(
-                        [
-                            r.polygon
-                            for r in self.robot.world.robots
-                            if r is not self.robot
-                        ]
-                    )
-                )
-                .geoms
+        pose = self.robot.get_pose()
+        origin = np.array([pose.x, pose.y])
+        beam_angles = self.angles + pose.get_yaw()
+        directions = np.column_stack([np.cos(beam_angles), np.sin(beam_angles)])
+        max_range_points = origin + self.max_range_m * directions
+        beams = linestrings(
+            np.stack(
+                [np.broadcast_to(origin, max_range_points.shape), max_range_points],
+                axis=1,
             )
-            self.lidar_lines = get_parts(lines)[intersects(robot_polygon, lines)]
-            self.lidar_coords = [line.coords for line in self.lidar_lines]
+        )
+
+        # Each range is the distance to the closest obstacle along its beam.
+        blocked_beams = [difference(beams, world.total_external_polygon)]
+        other_robot_polygons = [r.polygon for r in world.robots if r is not self.robot]
+        if len(other_robot_polygons) > 0:
+            blocked_beams.append(intersection(beams, unary_union(other_robot_polygons)))
+        ranges = np.full(self.num_beams, self.max_range_m)
+        for blocked in blocked_beams:
+            # Beams that are not blocked have a distance of NaN, which is ignored.
+            ranges = np.fmin(ranges, distance(Point(origin), blocked))
+
+        coords = np.stack(
+            [
+                np.broadcast_to(origin, max_range_points.shape),
+                origin + ranges[:, np.newaxis] * directions,
+            ],
+            axis=1,
+        )[ranges > 0.0]
+        self.ranges = ranges
+        self.lidar_lines = list(linestrings(coords))
+        self.lidar_coords = list(coords)
 
     def thread_function(self) -> None:
         """
@@ -118,12 +116,11 @@ class Lidar2D(Sensor):
         """
         Gets the latest sensor measurement.
 
-        :return: An array of all the lengths, corresponding to the `angles` attribute.
+        :return: An array of ranges, in meters, corresponding to the `angles` attribute.
+            Beams that do not hit anything have a range of `max_range_m`.
+            The array is empty if the sensor has not been updated yet.
         """
-        if len(self.lidar_lines) == 0:
-            return np.array([])
-
-        return np.array([line.length for line in self.lidar_lines])
+        return self.ranges.copy()
 
     def get_display_coords(self) -> Iterable[Iterable[tuple[float, float]]]:
         """
