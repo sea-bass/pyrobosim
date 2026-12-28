@@ -6,6 +6,7 @@ from typing import Any, Sequence
 
 from shapely import intersects_xy
 from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 from .locations import Location
 from .types import Entity
@@ -103,12 +104,13 @@ class Room(Entity):
         """
         # Internal collision polygon:
         # Deflate the room polygon with the inflation radius and add each location's collision polygon.
-        self.internal_collision_polygon = inflate_polygon(
-            self.polygon, -inflation_radius
-        )
-        for loc in self.locations:
+        self.deflated_polygon = inflate_polygon(self.polygon, -inflation_radius)
+        self.internal_collision_polygon = self.deflated_polygon
+        if len(self.locations) > 0:
             self.internal_collision_polygon = (
-                self.internal_collision_polygon.difference(loc.collision_polygon)
+                self.internal_collision_polygon.difference(
+                    unary_union([loc.collision_polygon for loc in self.locations])
+                )
             )
 
         # External collision polygon:

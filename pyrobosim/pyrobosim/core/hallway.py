@@ -179,12 +179,8 @@ class Hallway(Entity):
     def add_graph_nodes(self) -> None:
         """Creates graph nodes for searching."""
         intersect_line = LineString(self.points)
-        intersect_line = intersect_line.difference(
-            self.room_start.internal_collision_polygon
-        )
-        intersect_line = intersect_line.difference(
-            self.room_end.internal_collision_polygon
-        )
+        intersect_line = intersect_line.difference(self.room_start.deflated_polygon)
+        intersect_line = intersect_line.difference(self.room_end.deflated_polygon)
 
         if isinstance(intersect_line, LineString):
             self.graph_nodes = [
