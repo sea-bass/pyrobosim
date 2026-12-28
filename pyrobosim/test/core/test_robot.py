@@ -713,3 +713,35 @@ def test_robot_follow_path_zero_realtime_factor() -> None:
     path = Path(poses=[Pose(), Pose(x=1.0)])
     assert robot.follow_path(path, realtime_factor=0.0).is_success()
     assert robot.get_pose().x == pytest.approx(1.0)
+
+
+def test_robot_rejects_concurrent_actions() -> None:
+    """A robot running an action or plan rejects another one from a different thread."""
+    world = WorldYamlLoader().from_file(get_data_folder() / "test_world.yaml")
+    robot = world.robots[0]
+    plan = TaskPlan(actions=[TaskAction("navigate", target_location="bedroom")])
+    results = []
+
+    thread = threading.Thread(target=lambda: results.append(robot.execute_plan(plan)))
+    thread.start()
+    while not robot.executing_nav:
+        time.sleep(0.01)
+
+    for result in (
+        robot.navigate(goal="bathroom"),
+        robot.execute_action(TaskAction("navigate", target_location="bathroom")),
+        robot.execute_plan(plan)[0],
+    ):
+        assert result.status == ExecutionStatus.PRECONDITION_FAILURE
+        assert result.message == "Robot is busy. Cannot start another action or plan."
+    assert robot.is_busy()
+
+    # Planning a path is still allowed while the robot is busy.
+    assert robot.plan_path(goal="bathroom") is not None
+
+    thread.join()
+    assert results[0][0].is_success()
+    assert not robot.is_busy()
+
+    # Once the plan is done, the robot accepts actions again.
+    assert robot.navigate(goal="kitchen", realtime_factor=10.0).is_success()
