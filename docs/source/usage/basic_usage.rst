@@ -93,6 +93,20 @@ For example:
 
 Refer to the :ref:`yaml_schemas` documentation for more information.
 
+When using the Python API, every room, hallway, or location you add, move, or remove updates the collision polygons of the whole world.
+If you are loading large worlds or changing many entities at once (on the order of 100 or more), you can defer the updates to the end using :py:meth:`pyrobosim.core.world.World.deferred_updates`.
+The YAML loader already uses this by default.
+
+.. code-block:: python
+
+    with world.deferred_updates():
+        for i in range(100):
+            world.add_room(name=f"room{i}", footprint=...)
+            world.add_location(category="table", parent=f"room{i}", pose=...)
+
+    # Add robots after the block, since this requires up-to-date collision polygons.
+    world.add_robot(...)
+
 Web UI
 ------
 

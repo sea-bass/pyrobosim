@@ -1,5 +1,7 @@
 """Main file containing the core world modeling tools."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import itertools
 import numpy as np
 from threading import Thread
@@ -71,6 +73,9 @@ class World:
         self.hallway_instance_counts: dict[tuple[str, ...], int] = {}
         self.location_instance_counts: dict[str, int] = {}
         self.object_instance_counts: dict[str, int] = {}
+
+        # Whether geometry updates are on hold, see deferred_updates()
+        self.updates_deferred = False
 
         # World bounds, will be set by update_bounds()
         self.x_bounds: list[float] | None = None
@@ -1684,10 +1689,41 @@ class World:
     #######################
     # Occupancy utilities #
     #######################
+    @contextmanager
+    def deferred_updates(self) -> Iterator[None]:
+        """
+        Context manager that defers updating collision polygons, navigation poses,
+        and bounds until the end of a block, instead of after every change.
+
+        Use this to speed up adding, moving, or removing many rooms, hallways, or locations.
+        Inside the block, occupancy checks do not reflect the changes made so far,
+        so robots should be added, and paths planned, outside the block.
+
+        .. code-block:: python
+
+            with world.deferred_updates():
+                for room_config in room_configs:
+                    world.add_room(**room_config)
+        """
+        if self.updates_deferred:
+            yield
+            return
+
+        self.updates_deferred = True
+        try:
+            yield
+        finally:
+            self.updates_deferred = False
+            self.update_polygons()
+            for hallway in self.hallways:
+                hallway.add_graph_nodes()
+
     def update_polygons(self) -> None:
         """
         Updates all the collision polygons, navigation poses, and bounds in the world.
         """
+        if self.updates_deferred:
+            return
         for loc in self.locations:
             loc.update_collision_polygon(self.inflation_radius)
         for room in self.rooms:

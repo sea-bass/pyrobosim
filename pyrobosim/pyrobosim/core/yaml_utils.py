@@ -83,9 +83,10 @@ class WorldYamlLoader:
 
         # Build and return the world
         self.create_world(world)
-        self.add_rooms()
-        self.add_hallways()
-        self.add_locations()
+        with self.world.deferred_updates():
+            self.add_rooms()
+            self.add_hallways()
+            self.add_locations()
         self.add_objects()
         self.add_robots()
         return self.world

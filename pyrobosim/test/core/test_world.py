@@ -771,6 +771,47 @@ def test_removing_entities_updates_bounds() -> None:
     assert world.y_bounds is None
 
 
+def test_deferred_updates() -> None:
+    def build(world: World) -> None:
+        for name, x in [("left", 0), ("right", 4)]:
+            world.add_room(
+                name=name,
+                footprint=[(x - 1, -1), (x + 1, -1), (x + 1, 1), (x - 1, 1)],
+            )
+        world.add_hallway(room_start="left", room_end="right", width=0.8)
+        world.add_location(category="desk", parent="left", pose=Pose())
+        world.add_location(category="desk", parent="left", pose=Pose(x=-0.7))
+
+    worlds = []
+    for deferred in (False, True):
+        world = World(inflation_radius=0.1)
+        world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+        if deferred:
+            with world.deferred_updates():
+                # Nested blocks only update once the outermost one ends.
+                with world.deferred_updates():
+                    build(world)
+                assert world.total_internal_polygon.is_empty
+                assert world.x_bounds is None
+        else:
+            build(world)
+        worlds.append(world)
+
+    expected, actual = worlds
+    assert not actual.updates_deferred
+    assert actual.total_internal_polygon.equals(expected.total_internal_polygon)
+    assert actual.total_external_polygon.equals(expected.total_external_polygon)
+    assert actual.x_bounds == expected.x_bounds
+    assert actual.y_bounds == expected.y_bounds
+    for entity_type in ("hallways", "object_spawns"):
+        for expected_entity, actual_entity in zip(
+            getattr(expected, entity_type), getattr(actual, entity_type)
+        ):
+            assert [node.pose for node in actual_entity.graph_nodes] == [
+                node.pose for node in expected_entity.graph_nodes
+            ]
+
+
 def test_set_inflation_radius_updates_occupancy() -> None:
     world = World()
     world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
