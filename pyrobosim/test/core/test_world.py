@@ -628,6 +628,73 @@ def test_removing_location_updates_occupancy() -> None:
     assert not check_occupancy((0, 0), world)
 
 
+def test_moving_location_updates_occupancy() -> None:
+    world = World(inflation_radius=0.1)
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    world.add_room(name="room", footprint=[(-2, -1), (2, -1), (2, 1), (-2, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose(x=-1.0))
+    other_desk = world.add_location(category="desk", parent="room", pose=Pose(x=1.0))
+    assert desk is not None and other_desk is not None
+    robot = Robot(name="robot", radius=0.1, partial_obs_hallways=True)
+    world.add_robot(robot, loc="room", pose=Pose(y=-0.8))
+
+    assert world.update_location(desk, Pose())
+    # Moves into another location or a wall are refused and change nothing.
+    assert not world.update_location(desk, Pose(x=0.8))
+    assert not world.update_location(desk, Pose(x=-1.9))
+
+    assert world.rooms[0].locations == [desk, other_desk]
+    for observer in (None, robot):
+        assert not check_occupancy((-1, 0), world, observer)
+        assert check_occupancy((0, 0), world, observer)
+        # The configured clearance applies around the new place.
+        assert check_occupancy((-0.35, 0), world, observer)
+    # Lidar sensors use this polygon.
+    assert not world.total_external_polygon.intersects(desk.polygon.buffer(-0.01))
+
+
+@pytest.mark.parametrize("x", [-0.6, 1.0])
+def test_moving_location_updates_nav_poses(x: float) -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    world.add_room(name="room", footprint=[(-2, -1), (2, -1), (2, 1), (-2, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose(x=-1.0))
+    assert desk is not None
+
+    # With the shorter move, one navigation pose is where the desk stood before.
+    assert world.update_location(desk, Pose(x=x))
+    expected = [(x, -0.5), (x - 0.5, 0.0), (x, 0.5), (x + 0.5, 0.0)]
+    spawn = desk.children[0]
+    for poses in (spawn.nav_poses, [node.pose for node in spawn.graph_nodes]):
+        assert np.array([(p.x, p.y) for p in poses]) == pytest.approx(
+            np.array(expected)
+        )
+
+
+def test_moving_location_to_another_room() -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    for name, x in [("left", 0), ("right", 4)]:
+        world.add_room(
+            name=name,
+            footprint=[(x - 1, -1), (x + 1, -1), (x + 1, 1), (x - 1, 1)],
+        )
+    left, right = world.rooms
+    desk = world.add_location(category="desk", parent="left", pose=Pose())
+    assert desk is not None
+
+    assert world.update_location(desk, Pose(x=4.0), room="right")
+    assert left.locations == []
+    assert right.locations == [desk]
+    assert not check_occupancy((0, 0), world)
+    assert check_occupancy((4, 0), world)
+
+    # The desk can be removed from its new room, and then no longer be moved.
+    assert world.remove_location(desk)
+    assert not check_occupancy((4, 0), world)
+    assert not world.update_location(desk, Pose(), room="left")
+
+
 if __name__ == "__main__":
     from pyrobosim.web import start_ui
 

@@ -571,7 +571,7 @@ class World:
         elif isinstance(location, Location):
             resolved_location = location
 
-        if resolved_location is None:
+        if resolved_location not in self.locations:
             self.logger.warning("Could not find location. Not updating.")
             return False
 
@@ -608,13 +608,26 @@ class World:
             )
             return False
 
-        # If we passed all checks, update the polygon.
+        # If we passed all checks, move the location to its new room.
+        old_room = resolved_location.parent
+        if room is not old_room:
+            old_room.locations.remove(resolved_location)
+            room.locations.append(resolved_location)
         set_parent(resolved_location, room)
+
+        # Free the old footprint first, since navigation poses that are in
+        # collision with it would otherwise be dropped.
+        resolved_location.collision_polygon = Polygon()
+        old_room.update_collision_polygons(self.inflation_radius)
+
         resolved_location.set_pose(pose)
         resolved_location.create_polygons(self.inflation_radius)
         for spawn in resolved_location.children:
             assert isinstance(spawn, ObjectSpawn)
             spawn.set_pose_from_parent()
+        resolved_location.add_graph_nodes()
+        room.update_collision_polygons(self.inflation_radius)
+        self.update_polygons()
         self.mark_changed()
         return True
 
