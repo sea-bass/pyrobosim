@@ -96,7 +96,9 @@ if __name__ == "__main__":
     world = load_world()
 
     # Start task and motion planner in separate thread.
-    planner_thread = threading.Thread(target=start_planner, args=(world, args))
+    planner_thread = threading.Thread(
+        target=start_planner, args=(world, args), daemon=True
+    )
     planner_thread.start()
 
     # Start the web UI in the main thread.

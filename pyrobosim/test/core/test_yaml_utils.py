@@ -956,3 +956,22 @@ def test_yaml_load_and_write_file(test_world: World) -> None:
     # Avoids sensor thread deadlock at shutdown.
     test_world.shutdown()
     reloaded_world.shutdown()
+
+
+def test_yaml_write_and_load_held_object() -> None:
+    """An object held by a robot is still held after a write and load round trip."""
+    world = WorldYamlLoader().from_file(get_data_folder() / "test_world.yaml")
+    robot = world.robots[0]
+    obj = world.objects[0]
+    robot._attach_object(obj)
+
+    reloaded_world = WorldYamlLoader().from_yaml(WorldYamlWriter().to_dict(world))
+    assert len(reloaded_world.objects) == len(world.objects)
+    held_object = reloaded_world.robots[0].manipulated_object
+    assert held_object is not None
+    assert held_object.name == obj.name
+    assert held_object.parent == reloaded_world.robots[0]
+
+    # Avoids sensor thread deadlock at shutdown.
+    world.shutdown()
+    reloaded_world.shutdown()

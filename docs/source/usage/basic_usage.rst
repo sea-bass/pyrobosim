@@ -133,11 +133,7 @@ You can try this with the following commands.
 
 ::
 
-    # Standalone
     python3 examples/demo_world_save.py
-
-    # ROS 2
-    ros2 run pyrobosim_ros demo_world_save.py
 
 Then, follow the steps displayed on the console to see the generated world.
 

@@ -830,3 +830,37 @@ def test_set_inflation_radius_updates_occupancy() -> None:
     world.set_inflation_radius(0.2)
     for point in points:
         assert check_occupancy(point, world)
+
+
+def test_save_initial_state() -> None:
+    """A world built in code resets to the state saved as its initial state."""
+    world = World()
+    world.add_room(name="room", footprint=[(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    robot = Robot(name="robot")
+    world.add_robot(robot, pose=Pose(x=0.0, y=0.0))
+
+    world.save_initial_state()
+    robot.set_pose(Pose(x=0.5, y=0.5))
+    world.reset()
+
+    pose = world.robots[0].get_pose()
+    assert pose.x == pytest.approx(0.0)
+    assert pose.y == pytest.approx(0.0)
+
+
+def test_get_location_from_pose_near_location() -> None:
+    """A pose in collision next to a location is still in the room containing it."""
+    world = World(inflation_radius=0.1)
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    room = world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    table = world.add_location(category="table", parent="room", pose=Pose())
+    assert room is not None
+    assert table is not None
+
+    # Just outside the table, but inside its inflated collision polygon.
+    pose = Pose(x=table.polygon.bounds[2] + 0.05, y=0.0)
+    assert not room.is_collision_free(pose)
+    assert world.get_location_from_pose(pose) == room

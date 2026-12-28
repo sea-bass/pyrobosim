@@ -66,6 +66,9 @@ def main() -> None:
         if args.show_grid:
             occ_grid.show()
 
+    # Stop any sensor threads so the program can exit.
+    world.shutdown()
+
 
 if __name__ == "__main__":
     main()

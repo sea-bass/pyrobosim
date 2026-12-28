@@ -87,8 +87,9 @@ class WorldYamlLoader:
             self.add_rooms()
             self.add_hallways()
             self.add_locations()
-        self.add_objects()
+        # Robots come before objects, since an object's parent can be the robot holding it.
         self.add_robots()
+        self.add_objects()
         return self.world
 
     def from_file(self, filename: pathlib.Path, world: World | None = None) -> World:

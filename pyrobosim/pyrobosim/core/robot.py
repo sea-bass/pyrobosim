@@ -570,10 +570,6 @@ class Robot(Entity):
                 status=ExecutionStatus.PRECONDITION_FAILURE, message=message
             )
 
-        # Get object
-        loc = self.location
-        if isinstance(obj_query, Object):
-            obj: Object | None = obj_query
         if self.world is None:
             message = f"Robot does not have a world attached to it."
             self.logger.error(message)
@@ -581,24 +577,34 @@ class Robot(Entity):
                 status=ExecutionStatus.INVALID_ACTION, message=message
             )
 
-        if isinstance(self.location, str):
-            loc = self.world.get_entity_by_name(self.location)
+        # Get object
+        loc = self.location
+        if isinstance(loc, str):
+            loc = self.world.get_entity_by_name(loc)
+
+        obj: Object | None = None
+        if isinstance(obj_query, Object):
+            obj = obj_query
         elif isinstance(obj_query, str):
-            if obj_query is not None:
-                obj = self.world.get_object_by_name(obj_query)
+            obj = self.world.get_object_by_name(obj_query)
 
-            if obj is None:
-                from ..utils.knowledge import query_to_entity
+        if obj is None:
+            from ..utils.knowledge import query_to_entity
 
-                entity = query_to_entity(
-                    self.world,
-                    obj_query,
-                    mode="object",
-                    robot=self,
-                    resolution_strategy="nearest",
-                )
-                assert (entity is None) or (isinstance(entity, Object))
-                obj = entity
+            # With no query, look for objects at the robot's location.
+            query = obj_query
+            if (query is None) and (loc is not None):
+                query = loc.name
+
+            entity = query_to_entity(
+                self.world,
+                query,
+                mode="object",
+                robot=self,
+                resolution_strategy="nearest",
+            )
+            assert (entity is None) or (isinstance(entity, Object))
+            obj = entity
 
         if obj is None:
             message = f"Found no object {obj_query} to pick."
@@ -955,6 +961,13 @@ class Robot(Entity):
 
         if self.location is None:
             message = "Robot location is not set. Cannot close."
+            self.logger.warning(message)
+            return ExecutionResult(
+                status=ExecutionStatus.PRECONDITION_FAILURE, message=message
+            )
+
+        if self.is_moving():
+            message = "Robot is moving. Cannot close."
             self.logger.warning(message)
             return ExecutionResult(
                 status=ExecutionStatus.PRECONDITION_FAILURE, message=message

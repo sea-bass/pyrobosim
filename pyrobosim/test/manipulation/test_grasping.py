@@ -4,6 +4,8 @@
 Unit tests for grasp generation.
 """
 
+import pytest
+
 from pyrobosim.manipulation.grasping import (
     GraspDirection,
     GraspFace,
@@ -329,3 +331,30 @@ def test_all_grasps_robot_in_back() -> None:
             assert grasp.direction == GraspDirection.Y_NEG
         elif grasp.face == GraspFace.RIGHT:
             assert grasp.direction == GraspDirection.Y_POS
+
+
+def test_grasp_origin_wrt_world() -> None:
+    """
+    The grasp origin in the world frame is the object pose composed with the grasp origin in the object frame.
+    """
+    object_pose = Pose(x=3.0, y=2.0, z=0.5, yaw=0.3)
+    robot_pose = Pose(x=2.0, y=2.0, z=0.0)
+    grasps = gen.generate(
+        [0.1, 0.1, 0.1],
+        object_pose,
+        robot_pose,
+        front_grasps=True,
+        top_grasps=True,
+        side_grasps=True,
+    )
+
+    assert len(grasps) > 0
+    for grasp in grasps:
+        assert grasp.origin_wrt_world is not None
+        expected_transform = (
+            object_pose.get_transform_matrix()
+            @ grasp.origin_wrt_object.get_transform_matrix()
+        )
+        assert grasp.origin_wrt_world.get_transform_matrix() == pytest.approx(
+            expected_transform
+        )

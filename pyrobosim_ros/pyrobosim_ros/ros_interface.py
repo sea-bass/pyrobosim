@@ -226,6 +226,9 @@ class WorldROSWrapper(Node):  # type: ignore[misc]
             self.get_logger().error("Must set a world before starting node.")
             return
 
+        # For worlds built in code, resetting restores the state at startup.
+        self.world.save_initial_state()
+
         # Create robot specific interfaces
         for robot in self.world.robots:
             self.add_robot_ros_interfaces(robot)

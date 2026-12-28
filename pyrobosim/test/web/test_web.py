@@ -8,7 +8,7 @@ from pyrobosim.core import World
 from pyrobosim.utils.path import Path
 from pyrobosim.utils.pose import Pose
 from pyrobosim.web import commands
-from pyrobosim.web.app import create_app, status_text
+from pyrobosim.web.app import _disabled_states, create_app, status_text
 from pyrobosim.web.figure import (
     TRACES_PER_ROBOT,
     _robot_trace_data,
@@ -105,6 +105,45 @@ def test_held_object_label(test_world: World) -> None:
         )
     finally:
         robot.manipulated_object = None
+
+
+def test_robot_label(test_world: World) -> None:
+    """A robot's name renders as trace text, so it follows the robot."""
+    robot = test_world.robots[0]
+    fig = make_figure(test_world)
+    assert any(
+        trace.text is not None and robot.name in trace.text for trace in fig.data
+    )
+    assert not any(
+        annotation.text == robot.name for annotation in fig.layout.annotations
+    )
+
+    # The label position is part of the data updated every frame.
+    pose = robot.get_pose()
+    label_x, label_y = _robot_trace_data(robot).label
+    assert label_x == [pose.x]
+    assert label_y == [pose.y - 2.0 * robot.radius]
+
+    # The label hides when robot names are toggled off.
+    fig = make_figure(test_world, show_robot_names=False)
+    assert not any(
+        trace.text is not None and robot.name in trace.text for trace in fig.data
+    )
+
+
+def test_open_close_disabled_while_moving(test_world: World) -> None:
+    """A moving robot cannot open or close the hallway it is driving through."""
+    robot = test_world.robots[0]
+    original_location = robot.location
+    robot.location = test_world.hallways[0]
+    try:
+        assert not _disabled_states(robot)["close"]
+        robot.executing_nav = True
+        assert _disabled_states(robot)["close"]
+        assert _disabled_states(robot)["open"]
+    finally:
+        robot.executing_nav = False
+        robot.location = original_location
 
 
 def test_path_persists_after_navigation(test_world: World) -> None:

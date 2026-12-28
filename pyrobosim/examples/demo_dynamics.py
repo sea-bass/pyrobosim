@@ -121,7 +121,7 @@ if __name__ == "__main__":
     world = create_world()
 
     # Command robots on a separate thread.
-    robot_commands_thread = Thread(target=lambda: command_robots(world))
+    robot_commands_thread = Thread(target=lambda: command_robots(world), daemon=True)
     robot_commands_thread.start()
 
     start_ui(world)

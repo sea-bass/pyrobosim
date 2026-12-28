@@ -340,6 +340,31 @@ class TestRobot:
         assert result.status == ExecutionStatus.PRECONDITION_FAILURE
         assert result.message == "table0 is not open. Cannot pick object."
 
+    def test_robot_pick_without_query(self) -> None:
+        """Check that picking with no query picks an object at the robot's location."""
+        robot = Robot(name="test_robot")
+        self.test_world.add_robot(robot, pose=Pose(x=1.0, y=0.5, yaw=0.0))
+        table = self.test_world.get_entity_by_name("table0_tabletop")
+        robot.location = table
+        objects_at_table = list(table.children)
+
+        result = robot.pick_object(None)
+        assert result.status == ExecutionStatus.SUCCESS
+        assert robot.manipulated_object in objects_at_table
+
+    def test_robot_close_location_while_moving(self) -> None:
+        """Check that a robot cannot close a hallway while moving through it."""
+        robot = Robot(name="test_robot")
+        self.test_world.add_robot(robot, pose=Pose(x=1.0, y=0.5, yaw=0.0))
+        hallway = self.test_world.hallways[0]
+        robot.location = hallway
+
+        robot.executing_nav = True
+        result = robot.close_location()
+        assert result.status == ExecutionStatus.PRECONDITION_FAILURE
+        assert result.message == "Robot is moving. Cannot close."
+        assert hallway.is_open
+
     def test_robot_object_detection(self) -> None:
         """Check that the robot can detect objects."""
         # Spawn the robot near the kitchen table
