@@ -257,3 +257,13 @@ def test_occupancy_grid_from_world() -> None:
     # Check out of bounds points
     assert grid.is_occupied(grid.world_to_grid((-20.0, 0.0)))
     assert grid.is_occupied(grid.world_to_grid((2.0, 10.0)))
+
+
+def test_create_occupancy_grid_invalid_resolution() -> None:
+    from pyrobosim.core import World
+
+    world = World()
+    world.add_room(name="room", footprint=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    with pytest.raises(ValueError) as exc_info:
+        OccupancyGrid.from_world(world, resolution=0.0)
+    assert str(exc_info.value) == "resolution must be a positive value."

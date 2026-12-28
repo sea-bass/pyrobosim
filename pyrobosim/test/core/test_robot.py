@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from pytest import CaptureFixture, LogCaptureFixture
 
-from pyrobosim.core import Pose, Robot, WorldYamlLoader
+from pyrobosim.core import Pose, Robot, World, WorldYamlLoader
 from pyrobosim.navigation.execution import ConstantVelocityExecutor
 from pyrobosim.navigation.world_graph import WorldGraphPlanner
 from pyrobosim.planning.actions import (
@@ -340,6 +340,31 @@ class TestRobot:
         assert result.status == ExecutionStatus.PRECONDITION_FAILURE
         assert result.message == "table0 is not open. Cannot pick object."
 
+    def test_robot_pick_without_query(self) -> None:
+        """Check that picking with no query picks an object at the robot's location."""
+        robot = Robot(name="test_robot")
+        self.test_world.add_robot(robot, pose=Pose(x=1.0, y=0.5, yaw=0.0))
+        table = self.test_world.get_entity_by_name("table0_tabletop")
+        robot.location = table
+        objects_at_table = list(table.children)
+
+        result = robot.pick_object(None)
+        assert result.status == ExecutionStatus.SUCCESS
+        assert robot.manipulated_object in objects_at_table
+
+    def test_robot_close_location_while_moving(self) -> None:
+        """Check that a robot cannot close a hallway while moving through it."""
+        robot = Robot(name="test_robot")
+        self.test_world.add_robot(robot, pose=Pose(x=1.0, y=0.5, yaw=0.0))
+        hallway = self.test_world.hallways[0]
+        robot.location = hallway
+
+        robot.executing_nav = True
+        result = robot.close_location()
+        assert result.status == ExecutionStatus.PRECONDITION_FAILURE
+        assert result.message == "Robot is moving. Cannot close."
+        assert hallway.is_open
+
     def test_robot_object_detection(self) -> None:
         """Check that the robot can detect objects."""
         # Spawn the robot near the kitchen table
@@ -664,3 +689,59 @@ class TestRobot:
         robot.location = self.test_world.get_entity_by_name("table0_tabletop")
         robot.detect_objects()
         assert len(robot.get_known_objects()) == 2
+
+
+def test_path_executor_invalid_args() -> None:
+    """The path executor rejects non-positive time steps and velocities."""
+    for kwargs, name in (
+        ({"dt": 0.0}, "dt"),
+        ({"linear_velocity": 0.0}, "linear_velocity"),
+        ({"max_angular_velocity": -1.0}, "max_angular_velocity"),
+    ):
+        with pytest.raises(ValueError) as exc_info:
+            ConstantVelocityExecutor(**kwargs)  # type: ignore[arg-type]
+        assert str(exc_info.value) == f"{name} must be a positive value."
+
+
+def test_robot_follow_path_zero_realtime_factor() -> None:
+    """A zero realtime factor runs as quickly as possible instead of dividing by zero."""
+    world = World()
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    robot = Robot(name="robot", path_executor=ConstantVelocityExecutor())
+    world.add_robot(robot, pose=Pose())
+
+    path = Path(poses=[Pose(), Pose(x=1.0)])
+    assert robot.follow_path(path, realtime_factor=0.0).is_success()
+    assert robot.get_pose().x == pytest.approx(1.0)
+
+
+def test_robot_rejects_concurrent_actions() -> None:
+    """A robot running an action or plan rejects another one from a different thread."""
+    world = WorldYamlLoader().from_file(get_data_folder() / "test_world.yaml")
+    robot = world.robots[0]
+    plan = TaskPlan(actions=[TaskAction("navigate", target_location="bedroom")])
+    results = []
+
+    thread = threading.Thread(target=lambda: results.append(robot.execute_plan(plan)))
+    thread.start()
+    while not robot.executing_nav:
+        time.sleep(0.01)
+
+    for result in (
+        robot.navigate(goal="bathroom"),
+        robot.execute_action(TaskAction("navigate", target_location="bathroom")),
+        robot.execute_plan(plan)[0],
+    ):
+        assert result.status == ExecutionStatus.PRECONDITION_FAILURE
+        assert result.message == "Robot is busy. Cannot start another action or plan."
+    assert robot.is_busy()
+
+    # Planning a path is still allowed while the robot is busy.
+    assert robot.plan_path(goal="bathroom") is not None
+
+    thread.join()
+    assert results[0][0].is_success()
+    assert not robot.is_busy()
+
+    # Once the plan is done, the robot accepts actions again.
+    assert robot.navigate(goal="kitchen", realtime_factor=10.0).is_success()

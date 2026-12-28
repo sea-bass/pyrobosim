@@ -91,7 +91,7 @@ From a new Terminal, you can then start a new interactive shell in the same cont
 ::
 
     docker exec -it <pyrobosim-base-1> bash
-    # ros2 launch pyrobosim_ros demo.py
+    # ros2 launch pyrobosim_ros demo.launch.py
 
 The source code on your host machine is mounted as a volume.
 This means you can make modifications on your host and rebuild the ROS 2 workspace inside the container.

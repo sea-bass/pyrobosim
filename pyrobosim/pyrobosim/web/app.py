@@ -166,7 +166,7 @@ def _disabled_states(robot: Robot | None) -> dict[str, bool]:
     )
     at_open_spawn = robot.at_object_spawn() and is_location_open
     can_pick = robot.manipulated_object is None
-    can_open_close = robot.at_openable_location() and can_pick
+    can_open_close = robot.at_openable_location() and can_pick and not is_moving
 
     return {
         "navigate": is_moving,
@@ -308,6 +308,9 @@ def create_app(world: World, title: str = "PyRoboSim") -> Dash:
     # ``update_title=None`` stops Dash from flashing "Updating..." in the
     # browser tab every time the refresh timer fires.
     app = Dash(__name__, title=title, update_title=None)  # type: ignore[arg-type]
+
+    # For worlds built in code, "Reset world" restores the state at startup.
+    world.save_initial_state()
 
     # Layout as a function: Dash re-evaluates it on each page load, so a
     # reloaded page renders the world's current state instead of a stale

@@ -196,3 +196,24 @@ class TestHallway:
         assert result.is_success()
         assert hallway.is_open
         assert not hallway.is_locked
+
+
+def test_hallway_invalid_rooms_and_points() -> None:
+    """A hallway needs two different rooms and, if using points, at least 2 of them."""
+    world = World()
+    world.add_room(name="room_a", footprint=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    world.add_room(name="room_b", footprint=[(3, 0), (4, 0), (4, 1), (3, 1)])
+
+    with pytest.raises(ValueError) as exc_info:
+        world.add_hallway(room_start="room_a", room_end="room_a", width=0.1)
+    assert str(exc_info.value) == "room_start and room_end must be different rooms."
+
+    with pytest.raises(ValueError) as exc_info:
+        world.add_hallway(
+            room_start="room_a",
+            room_end="room_b",
+            width=0.1,
+            conn_method="points",
+            conn_points=[(0.5, 0.5)],
+        )
+    assert str(exc_info.value) == "conn_points must contain at least 2 points."

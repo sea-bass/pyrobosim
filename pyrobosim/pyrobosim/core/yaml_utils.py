@@ -65,7 +65,7 @@ class WorldYamlLoader:
 
     def from_yaml(
         self,
-        world_dict: dict[str, Any],
+        world_dict: dict[str, Any] | None,
         world_dir: pathlib.Path | None = None,
         world: World | None = None,
     ) -> World:
@@ -78,7 +78,10 @@ class WorldYamlLoader:
             Otherwise, creates and returns a new world instance.
         :return: World model instance.
         """
-        self.data = world_dict
+        # Empty sections (or an empty file) load as None, so treat them as missing.
+        self.data = {
+            key: value for key, value in (world_dict or {}).items() if value is not None
+        }
         self.world_dir = world_dir
 
         # Build and return the world
@@ -87,8 +90,9 @@ class WorldYamlLoader:
             self.add_rooms()
             self.add_hallways()
             self.add_locations()
-        self.add_objects()
+        # Robots come before objects, since an object's parent can be the robot holding it.
         self.add_robots()
+        self.add_objects()
         return self.world
 
     def from_file(self, filename: pathlib.Path, world: World | None = None) -> World:

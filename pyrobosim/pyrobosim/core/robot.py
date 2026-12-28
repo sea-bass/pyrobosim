@@ -2,7 +2,7 @@
 
 import itertools
 import time
-from threading import Lock
+from threading import Lock, RLock
 from typing import Any, Sequence
 
 import numpy as np
@@ -119,6 +119,8 @@ class Robot(Entity):
             max_angular_acceleration=max_angular_acceleration,
         )
         self.state_lock = Lock()
+        self.action_lock = RLock()
+        self.planning_lock = Lock()
 
         # World interaction properties
         self.world: World | None = None
@@ -406,7 +408,8 @@ class Robot(Entity):
                 return None
             goal = goal_node.pose
 
-        path = self.path_planner.plan(start, goal)
+        with self.planning_lock:
+            path = self.path_planner.plan(start, goal)
         self._update_displayed_path(path)
         return path
 
@@ -499,42 +502,48 @@ class Robot(Entity):
             real time. Defaults to 1.0. If negative, runs as quickly as possible.
         :return: An object describing the execution result.
         """
-        if self.battery_level <= 0.0:
-            message = "Out of battery. Cannot navigate."
-            self.logger.warning(message)
-            self.last_nav_result = ExecutionResult(
-                status=ExecutionStatus.PRECONDITION_FAILURE, message=message
-            )
-            self.executing_nav = False
-            return self.last_nav_result
+        if not self.action_lock.acquire(blocking=False):
+            return self.busy_result()
 
-        if path is None:
-            path = self.plan_path(start, goal)
-            if path is None or path.num_poses == 0:
-                message = "Failed to plan a path."
+        try:
+            if self.battery_level <= 0.0:
+                message = "Out of battery. Cannot navigate."
                 self.logger.warning(message)
                 self.last_nav_result = ExecutionResult(
-                    status=ExecutionStatus.PLANNING_FAILURE,
-                    message=message,
-                )
-                self.executing_nav = False
-                return self.last_nav_result
-        else:
-            self._update_displayed_path(path, show_graphs=False)
-
-        # Simulate execution options.
-        exec_options = self.action_execution_options.get("navigate")
-        if exec_options:
-            if not exec_options.should_succeed():
-                message = "Simulated navigation failure."
-                self.logger.info(message)
-                self.last_nav_result = ExecutionResult(
-                    status=ExecutionStatus.EXECUTION_FAILURE, message=message
+                    status=ExecutionStatus.PRECONDITION_FAILURE, message=message
                 )
                 self.executing_nav = False
                 return self.last_nav_result
 
-        return self.follow_path(path, realtime_factor=realtime_factor)
+            if path is None:
+                path = self.plan_path(start, goal)
+                if path is None or path.num_poses == 0:
+                    message = "Failed to plan a path."
+                    self.logger.warning(message)
+                    self.last_nav_result = ExecutionResult(
+                        status=ExecutionStatus.PLANNING_FAILURE,
+                        message=message,
+                    )
+                    self.executing_nav = False
+                    return self.last_nav_result
+            else:
+                self._update_displayed_path(path, show_graphs=False)
+
+            # Simulate execution options.
+            exec_options = self.action_execution_options.get("navigate")
+            if exec_options:
+                if not exec_options.should_succeed():
+                    message = "Simulated navigation failure."
+                    self.logger.info(message)
+                    self.last_nav_result = ExecutionResult(
+                        status=ExecutionStatus.EXECUTION_FAILURE, message=message
+                    )
+                    self.executing_nav = False
+                    return self.last_nav_result
+
+            return self.follow_path(path, realtime_factor=realtime_factor)
+        finally:
+            self.action_lock.release()
 
     def reset_path_planner(self) -> None:
         """Resets the robot's path planner, if available."""
@@ -570,10 +579,6 @@ class Robot(Entity):
                 status=ExecutionStatus.PRECONDITION_FAILURE, message=message
             )
 
-        # Get object
-        loc = self.location
-        if isinstance(obj_query, Object):
-            obj: Object | None = obj_query
         if self.world is None:
             message = f"Robot does not have a world attached to it."
             self.logger.error(message)
@@ -581,24 +586,34 @@ class Robot(Entity):
                 status=ExecutionStatus.INVALID_ACTION, message=message
             )
 
-        if isinstance(self.location, str):
-            loc = self.world.get_entity_by_name(self.location)
+        # Get object
+        loc = self.location
+        if isinstance(loc, str):
+            loc = self.world.get_entity_by_name(loc)
+
+        obj: Object | None = None
+        if isinstance(obj_query, Object):
+            obj = obj_query
         elif isinstance(obj_query, str):
-            if obj_query is not None:
-                obj = self.world.get_object_by_name(obj_query)
+            obj = self.world.get_object_by_name(obj_query)
 
-            if obj is None:
-                from ..utils.knowledge import query_to_entity
+        if obj is None:
+            from ..utils.knowledge import query_to_entity
 
-                entity = query_to_entity(
-                    self.world,
-                    obj_query,
-                    mode="object",
-                    robot=self,
-                    resolution_strategy="nearest",
-                )
-                assert (entity is None) or (isinstance(entity, Object))
-                obj = entity
+            # With no query, look for objects at the robot's location.
+            query = obj_query
+            if (query is None) and (loc is not None):
+                query = loc.name
+
+            entity = query_to_entity(
+                self.world,
+                query,
+                mode="object",
+                robot=self,
+                resolution_strategy="nearest",
+            )
+            assert (entity is None) or (isinstance(entity, Object))
+            obj = entity
 
         if obj is None:
             message = f"Found no object {obj_query} to pick."
@@ -960,6 +975,13 @@ class Robot(Entity):
                 status=ExecutionStatus.PRECONDITION_FAILURE, message=message
             )
 
+        if self.is_moving():
+            message = "Robot is moving. Cannot close."
+            self.logger.warning(message)
+            return ExecutionResult(
+                status=ExecutionStatus.PRECONDITION_FAILURE, message=message
+            )
+
         if self.manipulated_object is not None:
             message = "Robot is holding an object. Cannot close."
             self.logger.warning(message)
@@ -1020,44 +1042,62 @@ class Robot(Entity):
             real time. Defaults to 1.0. If negative, runs as quickly as possible.
         :return: An object describing the execution result.
         """
-        self.executing_action = True
-        self.current_action = action
+        if not self.action_lock.acquire(blocking=False):
+            return self.busy_result()
 
-        if action.type == "navigate":
-            self.executing_nav = True
-            path = action.path if action.path.num_poses > 0 else None
-            result = self.navigate(
-                goal=action.target_location,
-                path=path,
-                realtime_factor=realtime_factor,
-            )
+        try:
+            self.executing_action = True
+            self.current_action = action
 
-        elif action.type == "pick":
-            result = self.pick_object(action.object, action.pose)
+            if action.type == "navigate":
+                self.executing_nav = True
+                path = action.path if action.path.num_poses > 0 else None
+                result = self.navigate(
+                    goal=action.target_location,
+                    path=path,
+                    realtime_factor=realtime_factor,
+                )
 
-        elif action.type == "place":
-            result = self.place_object(action.pose)
+            elif action.type == "pick":
+                result = self.pick_object(action.object, action.pose)
 
-        elif action.type == "detect":
-            result = self.detect_objects(action.object)
+            elif action.type == "place":
+                result = self.place_object(action.pose)
 
-        elif action.type == "open":
-            result = self.open_location()
+            elif action.type == "detect":
+                result = self.detect_objects(action.object)
 
-        elif action.type == "close":
-            result = self.close_location()
+            elif action.type == "open":
+                result = self.open_location()
 
-        else:
-            message = f"Invalid action type: {action.type}."
-            self.logger.warning(message)
-            result = ExecutionResult(
-                status=ExecutionStatus.INVALID_ACTION, message=message
-            )
+            elif action.type == "close":
+                result = self.close_location()
 
-        self.logger.info(f"Action completed with result: {result.status.name}")
-        self.current_action = None
-        self.executing_action = False
-        return result
+            else:
+                message = f"Invalid action type: {action.type}."
+                self.logger.warning(message)
+                result = ExecutionResult(
+                    status=ExecutionStatus.INVALID_ACTION, message=message
+                )
+
+            self.logger.info(f"Action completed with result: {result.status.name}")
+            self.current_action = None
+            self.executing_action = False
+            return result
+        finally:
+            self.action_lock.release()
+
+    def busy_result(self) -> ExecutionResult:
+        """
+        Warns that the robot is busy, for when an action or plan is requested while another is running.
+
+        :return: An execution result describing the failure.
+        """
+        message = "Robot is busy. Cannot start another action or plan."
+        self.logger.warning(message)
+        return ExecutionResult(
+            status=ExecutionStatus.PRECONDITION_FAILURE, message=message
+        )
 
     def cancel_actions(self) -> None:
         """Cancels any currently running actions for the robot."""
@@ -1099,46 +1139,54 @@ class Robot(Entity):
             real time. Defaults to 1.0. If negative, runs as quickly as possible.
         :return: A tuple containing an execution result and the number of actions completed.
         """
-        if plan is None:
-            message = "Plan is None. Returning."
-            self.logger.warning(message)
-            return (
-                ExecutionResult(status=ExecutionStatus.INVALID_ACTION, message=message),
-                0,
-            )
+        if not self.action_lock.acquire(blocking=False):
+            return self.busy_result(), 0
 
-        self.executing_plan = True
-        self.current_plan = plan
-
-        self.logger.info("Executing task plan...")
-        result = ExecutionResult(status=ExecutionStatus.SUCCESS)
-        num_completed = 0
-        num_acts = len(plan.actions)
-        for n, act_msg in enumerate(plan.actions):
-            if self.canceling_execution:
-                self.canceling_execution = False
-                message = "Canceled plan execution."
-                self.logger.info(message)
-                result = ExecutionResult(
-                    status=ExecutionStatus.CANCELED, message=message
+        try:
+            if plan is None:
+                message = "Plan is None. Returning."
+                self.logger.warning(message)
+                return (
+                    ExecutionResult(
+                        status=ExecutionStatus.INVALID_ACTION, message=message
+                    ),
+                    0,
                 )
-                break
 
-            self.logger.info(f"Executing action {act_msg.type} [{n+1}/{num_acts}]")
-            result = self.execute_action(act_msg, realtime_factor=realtime_factor)
-            if not result.is_success():
-                self.logger.info(
-                    f"Task plan failed to execute on action {n+1}/{num_acts}"
-                )
-                break
-            num_completed += 1
-            time.sleep(delay)  # Artificial delay between actions
+            self.executing_plan = True
+            self.current_plan = plan
 
-        self.logger.info(f"Task plan completed with status: {result.status.name}")
-        self.canceling_execution = False
-        self.executing_plan = False
-        self.current_plan = None
-        return result, num_completed
+            self.logger.info("Executing task plan...")
+            result = ExecutionResult(status=ExecutionStatus.SUCCESS)
+            num_completed = 0
+            num_acts = len(plan.actions)
+            for n, act_msg in enumerate(plan.actions):
+                if self.canceling_execution:
+                    self.canceling_execution = False
+                    message = "Canceled plan execution."
+                    self.logger.info(message)
+                    result = ExecutionResult(
+                        status=ExecutionStatus.CANCELED, message=message
+                    )
+                    break
+
+                self.logger.info(f"Executing action {act_msg.type} [{n+1}/{num_acts}]")
+                result = self.execute_action(act_msg, realtime_factor=realtime_factor)
+                if not result.is_success():
+                    self.logger.info(
+                        f"Task plan failed to execute on action {n+1}/{num_acts}"
+                    )
+                    break
+                num_completed += 1
+                time.sleep(delay)  # Artificial delay between actions
+
+            self.logger.info(f"Task plan completed with status: {result.status.name}")
+            self.canceling_execution = False
+            self.executing_plan = False
+            self.current_plan = None
+            return result, num_completed
+        finally:
+            self.action_lock.release()
 
     def update_polygons(self) -> None:
         """

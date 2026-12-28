@@ -53,8 +53,8 @@ The world schema looks as follows, where ``<angle brackets>`` are placeholders:
        path_executor:  # For following a path
          type: constant_velocity  # Supported types -- constant_velocity
          <property>: <path_executor_property>
-       grasp_generator:  # For object grasp generation
-         type: parallel_grasp  # Supported types -- parallel_grasp
+       grasping:  # For object grasp generation
+         generator: parallel_grasp  # Supported types -- parallel_grasp
          <property>: <grasp_generator_property>
        sensors:  # Dictionary of named sensors
          lidar:
@@ -258,7 +258,7 @@ These options allow you to control where robots and objects randomly spawn on wo
      - category: apple
        parent: [desk, table]
      # Choose among locations with specified probabilities
-     - category:
+     - category: apple
        parent:
          choices: [desk, table, counter]
          probabilities: [0.15, 0.3, 0.55]  # optional

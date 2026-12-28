@@ -8,7 +8,7 @@ Rendering is split into two layers:
   polygons often have interior holes (e.g., a room's wall ring), so they use
   SVG ``path`` shapes with an even-odd fill rule.
 * **Dynamic content** (planner graphs, and per robot: planner path, sensor
-  data, body, orientation line, and any held object) is drawn as traces at
+  data, body, orientation line, any held object, and name label) is drawn as traces at
   stable indices, so it can be updated each frame with :func:`dynamic_patch`
   instead of rebuilding the whole figure.
 """
@@ -44,6 +44,7 @@ class RobotTraceData(NamedTuple):
     body: TraceXY
     direction: TraceXY
     held_object: TraceXY
+    label: TraceXY
 
 
 # Number of dynamic traces emitted per robot.
@@ -259,15 +260,19 @@ def _robot_trace_data(robot: Robot) -> RobotTraceData:
         body=_polygon_xy(robot.polygon),
         direction=(dir_x, dir_y),
         held_object=(held_x, held_y),
+        label=([pose.x], [pose.y - 2.0 * robot.radius]),
     )
 
 
-def _robot_traces(robot: Robot, show_object_names: bool = True) -> list[go.Scatter]:
+def _robot_traces(
+    robot: Robot, show_object_names: bool = True, show_robot_names: bool = True
+) -> list[go.Scatter]:
     """
     Builds the styled dynamic traces for a single robot.
 
     :param robot: The robot to build traces for.
     :param show_object_names: If True, labels any held object with its name.
+    :param show_robot_names: If True, labels the robot with its name.
     :return: The list of traces, in the field order of :class:`RobotTraceData`.
     """
     data = _robot_trace_data(robot)
@@ -290,6 +295,12 @@ def _robot_traces(robot: Robot, show_object_names: bool = True) -> list[go.Scatt
         },
         "direction": {"line": {"color": color, "width": 2}},
         "held_object": {"line": {"color": held_color, "width": 2}},
+        "label": {
+            "mode": "text",
+            "text": [robot.name if show_robot_names else ""],
+            "textposition": "bottom center",
+            "textfont": {"color": color, "size": 10},
+        },
     }
     if held_obj is not None and show_object_names:
         # The held object's name renders as trace text on its label anchor
@@ -491,22 +502,13 @@ def make_figure(
             if shape:
                 shapes.append(shape)
 
-    if show_robot_names:
-        for robot in world.robots:
-            pose = robot.get_pose()
-            annotations.append(
-                _label(
-                    pose.x,
-                    pose.y - 2.0 * robot.radius,
-                    robot.name,
-                    color_to_css(robot.color),
-                    10,
-                )
-            )
-
     traces: list[go.Scatter] = _graph_traces(selected_robot)
     for robot in world.robots:
-        traces += _robot_traces(robot, show_object_names=show_object_names)
+        traces += _robot_traces(
+            robot,
+            show_object_names=show_object_names,
+            show_robot_names=show_robot_names,
+        )
 
     # View extent: the world bounds plus a small margin.
     if world.x_bounds is not None and world.y_bounds is not None:

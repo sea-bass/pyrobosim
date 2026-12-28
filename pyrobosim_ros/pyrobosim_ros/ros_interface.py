@@ -226,6 +226,9 @@ class WorldROSWrapper(Node):  # type: ignore[misc]
             self.get_logger().error("Must set a world before starting node.")
             return
 
+        # For worlds built in code, resetting restores the state at startup.
+        self.world.save_initial_state()
+
         # Create robot specific interfaces
         for robot in self.world.robots:
             self.add_robot_ros_interfaces(robot)
@@ -399,6 +402,9 @@ class WorldROSWrapper(Node):  # type: ignore[misc]
         cur_time = self.get_clock().now()
 
         for robot in self.world.robots:
+            if robot.executing_nav:
+                continue
+
             cmd = self.latest_robot_cmds.get(robot.name)
             if cmd is not None:
                 cmd_time, cmd_vel = cmd
@@ -406,14 +412,17 @@ class WorldROSWrapper(Node):  # type: ignore[misc]
                 # Process the velocity commands based on their time.
                 elapsed_time = ros_duration_to_float(cur_time - cmd_time)
                 if elapsed_time > self.dynamics_latch_and_ramp_down_time:
-                    # Complete command timeout, velocity is zero.
-                    cmd_vel = np.array([0.0, 0.0, 0.0])
+                    # Complete command timeout, so stop the robot and drop the command.
+                    robot.dynamics.velocity = np.array([0.0, 0.0, 0.0])
+                    self.latest_robot_cmds[robot.name] = None
+                    continue
                 elif elapsed_time > self.dynamics_latch_time:
                     # Ramping down velocity to zero
-                    scaling_factor = (
-                        elapsed_time - self.dynamics_latch_time
-                    ) / self.dynamics_latch_and_ramp_down_time
-                    cmd_vel *= scaling_factor
+                    scaling_factor = 1.0 - (
+                        (elapsed_time - self.dynamics_latch_time)
+                        / self.dynamics_ramp_down_time
+                    )
+                    cmd_vel = cmd_vel * scaling_factor
                 # The "else" case is implicit and means the latest velocity command is used as is.
 
                 # Step the dynamics

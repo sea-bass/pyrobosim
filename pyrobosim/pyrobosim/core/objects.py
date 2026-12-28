@@ -162,8 +162,8 @@ class Object(Entity):
         """
         return Pose.from_transform(
             np.matmul(
-                self.cuboid_pose.get_transform_matrix(),
                 self.pose.get_transform_matrix(),
+                self.cuboid_pose.get_transform_matrix(),
             )
         )
 

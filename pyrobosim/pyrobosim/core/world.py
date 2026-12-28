@@ -132,6 +132,18 @@ class World:
         self.logger.info("Reset world successfully.")
         return True  # No error handling yet
 
+    def save_initial_state(self) -> None:
+        """
+        Records the current state as the one that :func:`reset` restores.
+
+        This only applies to worlds that were not loaded from a YAML file,
+        and only the first time it is called.
+        """
+        from ..core.yaml_utils import WorldYamlWriter
+
+        if (self.source_yaml is None) and (self.source_yaml_file is None):
+            self.source_yaml = WorldYamlWriter().to_dict(self)
+
     def shutdown(self) -> None:
         """Cleanly shuts down the world."""
         cancel_threads = [
@@ -501,7 +513,11 @@ class World:
             self.logger.warning("Location instance or parent must be specified.")
             return None
 
-        assert isinstance(loc.parent, Room)
+        if not isinstance(loc.parent, Room):
+            self.logger.warning(
+                f"Location {loc.name} must have a valid room as its parent. Cannot add."
+            )
+            return None
 
         # Check for duplicate names.
         if loc.name in self.get_location_names():
@@ -906,11 +922,16 @@ class World:
 
         # If it's an Object instance, get it from the "object" named argument.
         # Else, create an object directly from the specified arguments.
+        holding_robot: Robot | None = None
         if "object" in object_config:
             obj: Object = object_config["object"]
         else:
             parent = object_config.get("parent")
-            if isinstance(parent, str):
+            if isinstance(parent, str) and (parent in self.get_robot_names()):
+                # The object is held by a robot.
+                holding_robot = self.get_robot_by_name(parent)
+                parent = None
+            elif isinstance(parent, str):
                 from ..utils.knowledge import query_to_entity
 
                 parent = query_to_entity(
@@ -925,7 +946,7 @@ class World:
             if isinstance(parent, Location):
                 parent = np.random.choice(parent.children)
 
-            if not isinstance(parent, ObjectSpawn):
+            if (holding_robot is None) and not isinstance(parent, ObjectSpawn):
                 parent_arg = object_config.get("parent", None)
                 self.logger.warning(
                     f"Parent location {parent_arg} did not resolve to a valid location for an object."
@@ -953,39 +974,47 @@ class World:
             )
             return None
 
-        # If no pose is specified, sample a valid one.
-        obj_spawn = obj.parent
-        assert isinstance(obj_spawn, ObjectSpawn)
-        if "pose" not in object_config:
-            pose_sample = self.sample_object_spawn_pose(
-                obj, obj_spawn, self.max_object_sample_tries
-            )
-
-            if pose_sample is not None:
-                obj.set_pose(pose_sample)
-                obj.create_polygons()
-            else:
+        if holding_robot is not None:
+            if holding_robot.manipulated_object is not None:
                 self.logger.warning(
-                    f"Could not sample valid pose to add object {obj.name}."
+                    f"Robot {holding_robot.name} is already holding an object. Cannot add {obj.name}."
                 )
                 return None
-
-        # If a pose was specified, collision check it.
+            holding_robot._attach_object(obj)
         else:
-            poly = obj.collision_polygon
-            is_valid_pose = poly.within(obj_spawn.polygon)
-            for other_obj in obj_spawn.children:
-                is_valid_pose = is_valid_pose and not poly.intersects(
-                    other_obj.collision_polygon
+            # If no pose is specified, sample a valid one.
+            obj_spawn = obj.parent
+            assert isinstance(obj_spawn, ObjectSpawn)
+            if "pose" not in object_config:
+                pose_sample = self.sample_object_spawn_pose(
+                    obj, obj_spawn, self.max_object_sample_tries
                 )
-            if not is_valid_pose:
-                self.logger.warning(
-                    f"Object {obj.name} in collision or not in location {obj_spawn.name}. Cannot add to world."
-                )
-                return None
+
+                if pose_sample is not None:
+                    obj.set_pose(pose_sample)
+                    obj.create_polygons()
+                else:
+                    self.logger.warning(
+                        f"Could not sample valid pose to add object {obj.name}."
+                    )
+                    return None
+
+            # If a pose was specified, collision check it.
+            else:
+                poly = obj.collision_polygon
+                is_valid_pose = poly.within(obj_spawn.polygon)
+                for other_obj in obj_spawn.children:
+                    is_valid_pose = is_valid_pose and not poly.intersects(
+                        other_obj.collision_polygon
+                    )
+                if not is_valid_pose:
+                    self.logger.warning(
+                        f"Object {obj.name} in collision or not in location {obj_spawn.name}. Cannot add to world."
+                    )
+                    return None
+            obj_spawn.children.append(obj)
 
         # Do the necessary bookkeeping
-        obj_spawn.children.append(obj)
         self.objects.append(obj)
         self.name_to_entity[obj.name] = obj
         self.num_objects += 1
@@ -1077,6 +1106,9 @@ class World:
         self.num_objects -= 1
         if resolved_object.parent is not None:
             resolved_object.parent.children.remove(resolved_object)
+        for robot in self.robots:
+            if robot.manipulated_object == resolved_object:
+                robot.manipulated_object = None
         if show:
             self.mark_changed()
         return True
@@ -1229,6 +1261,10 @@ class World:
         if resolved_robot is None:
             self.logger.warning(f"Could not find robot {robot} to remove.")
             return False
+
+        # An object held by the robot is removed along with it.
+        if resolved_robot.manipulated_object is not None:
+            self.remove_object(resolved_robot.manipulated_object, show=False)
 
         self.robots.remove(resolved_robot)
         self.name_to_entity.pop(resolved_robot.name)
@@ -1462,7 +1498,9 @@ class World:
         :return: Entity matching the input pose and room, or ``None`` if not valid.
             If valid, this could be the Room itself, a location, or an object spawn.
         """
-        if room.is_collision_free(pose):
+        # A pose is in the room if it is within the room footprint, even when in collision
+        # (for example, inside the inflated region around a location in the room).
+        if shapely.intersects_xy(room.polygon, pose.x, pose.y):
             for location in room.locations:
                 for spawn in location.children:
                     for nav_pose in spawn.nav_poses:
@@ -1543,6 +1581,11 @@ class World:
             loc = self.get_location_in_room(pose, room)
             if loc is not None:
                 return loc
+
+        # A pose in collision inside a hallway (for example, next to its walls) is still in that hallway.
+        for hallway in self.hallways:
+            if shapely.intersects_xy(hallway.polygon, pose.x, pose.y):
+                return hallway
 
         # No valid location was found.
         return None

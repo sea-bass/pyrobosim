@@ -68,7 +68,7 @@ def apply_resolution_strategy(
 
 def query_to_entity(
     world: World,
-    query_list: str | list[str],
+    query_list: str | list[str] | None,
     mode: str,
     resolution_strategy: str = "first",
     robot: Robot | None = None,

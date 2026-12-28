@@ -830,3 +830,101 @@ def test_set_inflation_radius_updates_occupancy() -> None:
     world.set_inflation_radius(0.2)
     for point in points:
         assert check_occupancy(point, world)
+
+
+def test_save_initial_state() -> None:
+    """A world built in code resets to the state saved as its initial state."""
+    world = World()
+    world.add_room(name="room", footprint=[(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    robot = Robot(name="robot")
+    world.add_robot(robot, pose=Pose(x=0.0, y=0.0))
+
+    world.save_initial_state()
+    robot.set_pose(Pose(x=0.5, y=0.5))
+    world.reset()
+
+    pose = world.robots[0].get_pose()
+    assert pose.x == pytest.approx(0.0)
+    assert pose.y == pytest.approx(0.0)
+
+
+def test_get_location_from_pose_near_location() -> None:
+    """A pose in collision next to a location is still in the room containing it."""
+    world = World(inflation_radius=0.1)
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    room = world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    table = world.add_location(category="table", parent="room", pose=Pose())
+    assert room is not None
+    assert table is not None
+
+    # Just outside the table, but inside its inflated collision polygon.
+    pose = Pose(x=table.polygon.bounds[2] + 0.05, y=0.0)
+    assert not room.is_collision_free(pose)
+    assert world.get_location_from_pose(pose) == room
+
+
+def test_get_location_from_pose_near_hallway_wall() -> None:
+    """A pose in collision next to a hallway wall is still in that hallway."""
+    world = World(inflation_radius=0.1)
+    world.add_room(name="room_a", footprint=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    world.add_room(name="room_b", footprint=[(3, 0), (4, 0), (4, 1), (3, 1)])
+    hallway = world.add_hallway(room_start="room_a", room_end="room_b", width=0.4)
+    assert hallway is not None
+
+    # Between the rooms, inside the hallway but within the inflation radius of its wall.
+    pose = Pose(x=2.0, y=0.65)
+    assert not hallway.is_collision_free(pose)
+    assert world.get_location_from_pose(pose) == hallway
+
+    # Outside the hallway entirely.
+    assert world.get_location_from_pose(Pose(x=2.0, y=2.0)) is None
+
+
+def test_remove_held_object_and_robot() -> None:
+    """Removing a held object, or the robot holding it, leaves no dangling references."""
+    world = World()
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    world.add_location(category="table", parent="room", pose=Pose())
+    robot = Robot(name="robot")
+    world.add_robot(robot, loc="room")
+
+    apple = world.add_object(category="apple", parent="table0")
+    assert apple is not None
+    robot._attach_object(apple)
+    assert world.remove_object(apple)
+    assert robot.manipulated_object is None
+
+    banana = world.add_object(category="banana", parent="table0")
+    assert banana is not None
+    robot._attach_object(banana)
+    assert world.remove_robot(robot)
+    assert len(world.objects) == 0
+
+
+def test_add_location_invalid_parent(caplog: LogCaptureFixture) -> None:
+    """A location whose parent is not a room in the world is not added."""
+    world = World()
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+
+    assert world.add_location(category="table", parent="bad_room") is None
+    assert "must have a valid room as its parent" in caplog.text
+    assert len(world.locations) == 0
+
+
+def test_is_connectable_invalid_step_dist() -> None:
+    world = World()
+    world.add_room(name="room", footprint=[(-2, -2), (2, -2), (2, 2), (-2, 2)])
+    with pytest.raises(ValueError) as exc_info:
+        is_connectable(Pose(), Pose(x=1.0), world, step_dist=0.0)
+    assert str(exc_info.value) == "step_dist must be a positive value."

@@ -51,11 +51,14 @@ class Lidar2D(Sensor):
             raise ValueError("Must specify angle units of 'degrees' or 'radians'.")
         units_scaling = 1.0 if angle_units == "radians" else np.pi / 180
 
-        self.angles = (
-            np.arange(min_angle, max_angle + angular_resolution, angular_resolution)
-            * units_scaling
+        # The beams start at the minimum angle and never go past the maximum angle.
+        # The small tolerance keeps the last beam when the resolution divides the range.
+        self.num_beams = (
+            int(np.floor((max_angle - min_angle) / angular_resolution + 1e-9)) + 1
         )
-        self.num_beams = len(self.angles)
+        self.angles = (
+            min_angle + angular_resolution * np.arange(self.num_beams)
+        ) * units_scaling
         self.ranges = np.array([])
         self.lidar_lines: list[LineString] = []
         self.lidar_coords: list[np.ndarray] = []

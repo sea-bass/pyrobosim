@@ -388,8 +388,8 @@ class GraspGenerator:
         """
         grasp_wrt_world = Pose.from_transform(
             np.matmul(
-                grasp_center.get_transform_matrix(),
                 object_pose.get_transform_matrix(),
+                grasp_center.get_transform_matrix(),
             )
         )
         return Grasp(

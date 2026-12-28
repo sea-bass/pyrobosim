@@ -279,6 +279,9 @@ class OccupancyGrid:
             limits if automatically computed, defaults to 0.05.
         :return: Occupancy grid of the world.
         """
+        if resolution <= 0.0:
+            raise ValueError("resolution must be a positive value.")
+
         # If limits are not specified, use the world limits, but slightly padded.
         if xlim is None:
             if world.x_bounds is None:
