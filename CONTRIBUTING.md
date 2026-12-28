@@ -68,3 +68,11 @@ To build docs locally:
 
 This will generate docs pages to the `docs/build` folder.
 You can view the homepage by opening `docs/build/html/index.html` using your favorite browser.
+
+### On Use of Coding Assistants
+
+You are welcome to use AI tools (e.g., coding assistants) to contribute to PyRoboSim.
+However, you should be considerate to the real human maintainers behind this repository.
+
+* PR descriptions and/or review comments must be written manually, though you may quote LLM output in key areas such as summarizing test or analysis results.
+* PRs clearly opened by accounts who are using AI agents to make large volumes of contributions will be rejected (though some exceptions may be made for simple and obvious bug fixes).

@@ -7,6 +7,7 @@ import pathlib
 import numpy as np
 import pytest
 from pytest import LogCaptureFixture
+from shapely import Point
 
 from pyrobosim.core import Hallway, Object, Robot, World
 from pyrobosim.utils.general import get_data_folder
@@ -628,13 +629,163 @@ def test_removing_location_updates_occupancy() -> None:
     assert not check_occupancy((0, 0), world)
 
 
-if __name__ == "__main__":
-    from pyrobosim.web import start_ui
+def test_updating_location_updates_occupancy() -> None:
+    world = World(inflation_radius=0.1)
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    world.add_room(name="room", footprint=[(-2, -1), (2, -1), (2, 1), (-2, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose(x=-1.0))
+    other_desk = world.add_location(category="desk", parent="room", pose=Pose(x=1.0))
+    assert desk is not None and other_desk is not None
+    robot = Robot(name="robot", radius=0.1, partial_obs_hallways=True)
+    world.add_robot(robot, loc="room", pose=Pose(y=-0.8))
 
-    TestWorldModeling.test_create_world_default()
-    TestWorldModeling.test_create_room()
-    TestWorldModeling.test_create_hallway()
-    TestWorldModeling.test_create_location()
-    TestWorldModeling.test_create_object()
-    TestWorldModeling.test_add_robot()
-    start_ui(TestWorldModeling.world)
+    assert world.update_location(desk, Pose())
+    # Rejected updates should not change anything.
+    assert not world.update_location(desk, Pose(x=0.8))
+    assert not world.update_location(desk, Pose(x=-1.9))
+
+    for observer in (None, robot):
+        assert not check_occupancy((-1, 0), world, observer)
+        assert check_occupancy((0, 0), world, observer)
+        # The inflation radius applies around the new footprint.
+        assert check_occupancy((-0.35, 0), world, observer)
+    # The lidar sees the location at its new pose only.
+    assert world.total_external_polygon.contains(Point(-1, 0))
+    assert not world.total_external_polygon.contains(Point(0, 0))
+
+
+@pytest.mark.parametrize("x", [-0.6, 1.0])
+def test_updating_location_updates_nav_poses(x: float) -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    world.add_room(name="room", footprint=[(-2, -1), (2, -1), (2, 1), (-2, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose(x=-1.0))
+    assert desk is not None
+
+    # With the shorter move, one navigation pose lands inside the old footprint.
+    assert world.update_location(desk, Pose(x=x))
+    expected = [(x, -0.5), (x - 0.5, 0.0), (x, 0.5), (x + 0.5, 0.0)]
+    spawn = desk.children[0]
+    for poses in (spawn.nav_poses, [node.pose for node in spawn.graph_nodes]):
+        assert np.array([(p.x, p.y) for p in poses]) == pytest.approx(
+            np.array(expected)
+        )
+
+
+def test_updating_location_to_another_room() -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    for name, x in [("left", 0), ("right", 4)]:
+        world.add_room(
+            name=name,
+            footprint=[(x - 1, -1), (x + 1, -1), (x + 1, 1), (x - 1, 1)],
+        )
+    left, right = world.rooms
+    desk = world.add_location(category="desk", parent="left", pose=Pose())
+    assert desk is not None
+
+    assert world.update_location(desk, Pose(x=4.0), room="right")
+    assert left.locations == []
+    assert right.locations == [desk]
+    assert not check_occupancy((0, 0), world)
+    assert check_occupancy((4, 0), world)
+
+    # The location can be removed from its new room, after which it cannot be updated.
+    assert world.remove_location(desk)
+    assert not check_occupancy((4, 0), world)
+    assert not world.update_location(desk, Pose(), room="left")
+
+
+def test_location_nav_poses_follow_other_locations() -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    world.add_room(name="room", footprint=[(-2, -1), (2, -1), (2, 1), (-2, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose())
+    assert desk is not None
+    spawn = desk.children[0]
+    assert len(spawn.nav_poses) == 4
+
+    # A second desk covers one of the navigation poses, regardless of insertion order.
+    blocker = world.add_location(category="desk", parent="room", pose=Pose(x=-0.7))
+    assert blocker is not None
+    assert len(spawn.nav_poses) == 3
+    assert len(spawn.graph_nodes) == 3
+
+    # The navigation pose comes back once the second desk is moved away or removed.
+    assert world.update_location(blocker, Pose(x=-1.5))
+    assert len(spawn.nav_poses) == 4
+    assert world.update_location(blocker, Pose(x=-0.7))
+    assert len(spawn.nav_poses) == 3
+    assert world.remove_location(blocker)
+    assert len(spawn.nav_poses) == 4
+    assert len(spawn.graph_nodes) == 4
+
+
+def test_updating_location_moves_its_objects() -> None:
+    world = World()
+    world.set_metadata(
+        locations=get_data_folder() / "example_location_data.yaml",
+        objects=get_data_folder() / "example_object_data.yaml",
+    )
+    world.add_room(name="room", footprint=[(-2, -1), (2, -1), (2, 1), (-2, 1)])
+    desk = world.add_location(category="desk", parent="room", pose=Pose(x=-1.0))
+    assert desk is not None
+    apple = world.add_object(
+        category="apple", parent=desk, pose=Pose(x=-0.9, y=0.1, yaw=0.5)
+    )
+    assert apple is not None
+    height = apple.pose.z
+
+    # The object keeps its pose relative to the location.
+    assert world.update_location(desk, Pose(x=1.0, yaw=np.pi / 2.0))
+    assert apple.parent == desk.children[0]
+    assert apple.pose.is_approx(Pose(x=0.9, y=0.1, z=height, yaw=0.5 + np.pi / 2.0))
+    assert apple.polygon.within(desk.polygon)
+    assert apple.collision_polygon.contains(Point(0.9, 0.1))
+
+
+def test_removing_entities_updates_bounds() -> None:
+    world = World()
+    world.add_room(name="near", footprint=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    world.add_room(name="far", footprint=[(5, 2), (6, 2), (6, 3), (5, 3)])
+    assert world.x_bounds == [0.0, 6.0]
+    assert world.y_bounds == [0.0, 3.0]
+
+    hallway = world.add_hallway(
+        room_start="near",
+        room_end="far",
+        width=0.5,
+        conn_method="points",
+        conn_points=[(0.5, 0.5), (0.5, 4.0), (5.5, 4.0), (5.5, 2.5)],
+    )
+    assert hallway is not None
+    assert world.y_bounds == [0.0, 4.25]
+
+    assert world.remove_hallway(hallway)
+    assert world.y_bounds == [0.0, 3.0]
+    assert world.remove_room("far")
+    assert world.x_bounds == [0.0, 1.0]
+    assert world.y_bounds == [0.0, 1.0]
+    assert world.remove_room("near")
+    assert world.x_bounds is None
+    assert world.y_bounds is None
+
+
+def test_set_inflation_radius_updates_occupancy() -> None:
+    world = World()
+    world.set_metadata(locations=get_data_folder() / "example_location_data.yaml")
+    for name, x in [("left", 0), ("right", 4)]:
+        world.add_room(
+            name=name,
+            footprint=[(x - 1, -1), (x + 1, -1), (x + 1, 1), (x - 1, 1)],
+        )
+    world.add_hallway(room_start="left", room_end="right", width=0.8)
+    world.add_location(category="desk", parent="left", pose=Pose())
+
+    # Points close to a location, a room wall, and a hallway wall, respectively.
+    points = [(-0.35, 0), (0, 0.9), (2, 0.3)]
+    for point in points:
+        assert not check_occupancy(point, world)
+    world.set_inflation_radius(0.2)
+    for point in points:
+        assert check_occupancy(point, world)

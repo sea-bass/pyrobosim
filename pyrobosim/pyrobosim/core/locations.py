@@ -105,29 +105,20 @@ class Location(Entity):
 
         :param pose: New pose for the location.
         """
-        # Update the actual pose
         self.pose = pose
+        self.update_nav_poses()
 
-        # If navigation poses were specified, add them if they are collision free.
-        self.nav_poses = []
-        if "nav_poses" in self.category_metadata:
-            if "offset" in self.category_metadata["footprint"]:
-                p_off = self.category_metadata["footprint"]["offset"]
-            else:
-                p_off = (0.0, 0.0)
-            for p in self.category_metadata["nav_poses"]:
-                p = Pose.construct(p)
-                rot_p = rot2d((p.x + p_off[0], p.y + p_off[1]), self.pose.get_yaw())
-                nav_pose = Pose(
-                    x=rot_p[0] + self.pose.x,
-                    y=rot_p[1] + self.pose.y,
-                    z=self.pose.z,
-                    yaw=p.get_yaw() + self.pose.get_yaw(),
-                )
-                if (self.parent is not None) and (
-                    self.parent.is_collision_free(nav_pose)
-                ):
-                    self.nav_poses.append(nav_pose)
+    def update_nav_poses(self) -> None:
+        """
+        Updates the navigation poses of the location and its object spawns,
+        keeping only the ones that are currently collision free.
+        """
+        self.nav_poses = get_collision_free_nav_poses(
+            self.category_metadata, self.pose, self.parent
+        )
+        for spawn in self.children:
+            if isinstance(spawn, ObjectSpawn):
+                spawn.update_nav_poses()
 
     def create_polygons(self, inflation_radius: float = 0.0) -> None:
         """
@@ -244,28 +235,19 @@ class ObjectSpawn(Entity):
             x=self.centroid[0], y=self.centroid[1], z=0.0, q=self.parent.pose.q
         )
 
-        # If navigation poses were specified, add them. Else, use the parent poses.
-        # Of course, only add these if they are collision-free.
+        self.update_nav_poses()
+
+    def update_nav_poses(self) -> None:
+        """
+        Updates the navigation poses of the object spawn, keeping only the ones
+        that are currently collision free.
+        If the object spawn does not specify any, uses the ones from its parent.
+        """
+        assert self.parent is not None
         if "nav_poses" in self.category_metadata:
-            self.nav_poses = []
-            if "offset" in self.category_metadata["footprint"]:
-                p_off = self.category_metadata["footprint"]["offset"]
-            else:
-                p_off = (0.0, 0.0)
-            for p in self.category_metadata["nav_poses"]:
-                p = Pose.construct(p)
-                rot_p = rot2d(
-                    (p.x + p_off[0], p.y + p_off[1]), self.parent.pose.get_yaw()
-                )
-                nav_pose = Pose(
-                    x=rot_p[0] + self.parent.pose.x,
-                    y=rot_p[1] + self.parent.pose.y,
-                    z=self.parent.pose.z,
-                    yaw=p.get_yaw() + self.parent.pose.get_yaw(),
-                )
-                room = self.parent.parent
-                if (room is not None) and (room.is_collision_free(nav_pose)):
-                    self.nav_poses.append(nav_pose)
+            self.nav_poses = get_collision_free_nav_poses(
+                self.category_metadata, self.parent.pose, self.parent.parent
+            )
         else:
             self.nav_poses = self.parent.nav_poses
 
@@ -284,3 +266,34 @@ class ObjectSpawn(Entity):
             spawn_str += f" in {self.parent.name}"
         spawn_str += f"\n\t{self.pose}"
         print(spawn_str)
+
+
+def get_collision_free_nav_poses(
+    category_metadata: dict[str, Any], pose: Pose, room: Entity | None
+) -> list[Pose]:
+    """
+    Gets the navigation poses from location or object spawn metadata that are
+    collision free in a room.
+
+    :param category_metadata: Metadata dictionary containing the navigation poses.
+    :param pose: Pose of the location that the navigation poses are relative to.
+    :param room: Room in which to check the navigation poses for collisions.
+    :return: List of collision free navigation poses, in the world frame.
+    """
+    nav_poses: list[Pose] = []
+    if room is None:
+        return nav_poses
+
+    p_off = category_metadata["footprint"].get("offset", (0.0, 0.0))
+    for p in category_metadata.get("nav_poses", []):
+        p = Pose.construct(p)
+        rot_p = rot2d((p.x + p_off[0], p.y + p_off[1]), pose.get_yaw())
+        nav_pose = Pose(
+            x=rot_p[0] + pose.x,
+            y=rot_p[1] + pose.y,
+            z=pose.z,
+            yaw=p.get_yaw() + pose.get_yaw(),
+        )
+        if room.is_collision_free(nav_pose):
+            nav_poses.append(nav_pose)
+    return nav_poses

@@ -922,12 +922,6 @@ def update_world_from_state_msg(world: World, msg: WorldState) -> None:
                 f"Tried to update state for invalid robot {robot_state.name}"
             )
 
-    # Update the object states
-    for obj_state in msg.objects:
-        world.update_object(
-            obj_state.name, loc=obj_state.parent, pose=pose_from_ros(obj_state.pose)
-        )
-
     # Update the location states
     for loc_state in msg.locations:
         world.update_location(
@@ -936,6 +930,12 @@ def update_world_from_state_msg(world: World, msg: WorldState) -> None:
             pose=pose_from_ros(loc_state.pose),
             is_open=loc_state.is_open,
             is_locked=loc_state.is_locked,
+        )
+
+    # Update the object states
+    for obj_state in msg.objects:
+        world.update_object(
+            obj_state.name, loc=obj_state.parent, pose=pose_from_ros(obj_state.pose)
         )
 
     # Update the hallway states
