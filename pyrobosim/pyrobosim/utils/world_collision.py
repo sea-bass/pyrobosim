@@ -53,7 +53,7 @@ def is_connectable(
     if dist_array.size == 0:
         return True
     if dist_array[-1] != dist:
-        np.append(dist_array, dist)
+        dist_array = np.append(dist_array, dist)
     x_pts = start.x + dist_array * np.cos(angle)
     y_pts = start.y + dist_array * np.sin(angle)
 
